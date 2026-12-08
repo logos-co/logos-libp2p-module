@@ -23,27 +23,27 @@ namespace cfg = libp2p_module_config;
 
 LOGOS_TEST(parse_transport_tcp) {
     auto j = json::parse(R"({"transport": "tcp"})");
-    LOGOS_ASSERT_EQ(cfg::parseTransport(j, TRANSPORT_TYPE_QUIC), TRANSPORT_TYPE_TCP);
+    LOGOS_ASSERT_EQ(cfg::parseTransport(j, TRANSPORT_QUIC), TRANSPORT_TCP);
 }
 
 LOGOS_TEST(parse_transport_quic_and_alias) {
     auto quic = json::parse(R"({"transport": "quic"})");
     auto alias = json::parse(R"({"transport": "quic-v1"})");
-    LOGOS_ASSERT_EQ(cfg::parseTransport(quic, TRANSPORT_TYPE_TCP), TRANSPORT_TYPE_QUIC);
-    LOGOS_ASSERT_EQ(cfg::parseTransport(alias, TRANSPORT_TYPE_TCP), TRANSPORT_TYPE_QUIC);
+    LOGOS_ASSERT_EQ(cfg::parseTransport(quic, TRANSPORT_TCP), TRANSPORT_QUIC);
+    LOGOS_ASSERT_EQ(cfg::parseTransport(alias, TRANSPORT_TCP), TRANSPORT_QUIC);
 }
 
 LOGOS_TEST(parse_transport_unknown_keeps_fallback) {
     auto j = json::parse(R"({"transport": "carrier-pigeon"})");
-    LOGOS_ASSERT_EQ(cfg::parseTransport(j, TRANSPORT_TYPE_TCP), TRANSPORT_TYPE_TCP);
-    LOGOS_ASSERT_EQ(cfg::parseTransport(j, TRANSPORT_TYPE_QUIC), TRANSPORT_TYPE_QUIC);
+    LOGOS_ASSERT_EQ(cfg::parseTransport(j, TRANSPORT_TCP), TRANSPORT_TCP);
+    LOGOS_ASSERT_EQ(cfg::parseTransport(j, TRANSPORT_QUIC), TRANSPORT_QUIC);
 }
 
 LOGOS_TEST(parse_transport_missing_or_wrong_type_keeps_fallback) {
     auto missing = json::parse(R"({})");
     auto wrong = json::parse(R"({"transport": 7})");
-    LOGOS_ASSERT_EQ(cfg::parseTransport(missing, TRANSPORT_TYPE_QUIC), TRANSPORT_TYPE_QUIC);
-    LOGOS_ASSERT_EQ(cfg::parseTransport(wrong, TRANSPORT_TYPE_QUIC), TRANSPORT_TYPE_QUIC);
+    LOGOS_ASSERT_EQ(cfg::parseTransport(missing, TRANSPORT_QUIC), TRANSPORT_QUIC);
+    LOGOS_ASSERT_EQ(cfg::parseTransport(wrong, TRANSPORT_QUIC), TRANSPORT_QUIC);
 }
 
 LOGOS_TEST(apply_overlays_present_keys) {
@@ -65,7 +65,7 @@ LOGOS_TEST(apply_overlays_present_keys) {
     LOGOS_ASSERT_EQ(opts.bootstrapNodes.size(), 1u);
     LOGOS_ASSERT_TRUE(opts.bootstrapNodes[0].first == "16Uiu2bootstrap");
     LOGOS_ASSERT_EQ(opts.bootstrapNodes[0].second.size(), 2u);
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_QUIC);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_QUIC);
     LOGOS_ASSERT_EQ(opts.maxConnections, 200);
     LOGOS_ASSERT_TRUE(opts.mountServiceDiscovery);
     // Untouched keys keep their defaults.
@@ -82,7 +82,7 @@ LOGOS_TEST(apply_partial_keeps_defaults) {
     LOGOS_ASSERT_EQ(opts.maxConnsPerPeer, 4);
     LOGOS_ASSERT_TRUE(opts.addrs.empty());
     LOGOS_ASSERT_TRUE(opts.bootstrapNodes.empty());
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_TCP);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TCP);
     LOGOS_ASSERT_FALSE(opts.mountServiceDiscovery);
 }
 
@@ -91,7 +91,7 @@ LOGOS_TEST(apply_non_object_is_noop) {
     cfg::apply(json::parse(R"([1, 2, 3])"), opts);
     cfg::apply(json("just a string"), opts);
     LOGOS_ASSERT_TRUE(opts.addrs.empty());
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_TCP);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TCP);
     LOGOS_ASSERT_EQ(opts.maxConnections, 50);
 }
 
@@ -127,6 +127,15 @@ LOGOS_TEST(apply_reads_gossipsub_ingress_limits) {
     LOGOS_ASSERT_EQ(opts.gossipsubOverheadRateLimitBytes, int64_t(4096));
     LOGOS_ASSERT_EQ(opts.gossipsubOverheadRateLimitIntervalMs, int64_t(1000));
     LOGOS_ASSERT_TRUE(opts.gossipsubDisconnectPeerAboveRateLimit);
+}
+
+LOGOS_TEST(apply_reads_service_discovery_lookup_tunables) {
+    Libp2pModuleOptions opts;
+    cfg::apply(json::parse(R"({"serviceDiscoveryFLookup": 5,
+                               "serviceDiscoveryLookupBucketWaitMs": 250})"),
+               opts);
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryFLookup, int64_t(5));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryLookupBucketWaitMs, int64_t(250));
 }
 
 LOGOS_TEST(apply_reads_nat_config) {
@@ -195,7 +204,7 @@ LOGOS_TEST(apply_validates_nat_config_boundaries) {
 // one, and nim-libp2p refuses a negative ingress limit. A value above the target
 // type is just as bad: it truncates into a smaller bound, or wraps back into the
 // negative the sign check rejects.
-LOGOS_TEST(apply_rejects_out_of_range_gossipsub_bounds) {
+LOGOS_TEST(apply_rejects_out_of_range_bounds) {
     for (const char* raw : {R"({"gossipsubQueueMaxBytes": -1})",
                             R"({"gossipsubQueueMaxMessages": "many"})",
                             R"({"gossipsubQueueMaxMessages": 1.5})",
@@ -203,7 +212,9 @@ LOGOS_TEST(apply_rejects_out_of_range_gossipsub_bounds) {
                             R"({"gossipsubOverheadRateLimitBytes": -1})",
                             R"({"gossipsubOverheadRateLimitIntervalMs": -1})",
                             R"({"gossipsubMaxMessageSize": 9223372036854775808})",
-                            R"({"gossipsubOverheadRateLimitBytes": 9223372036854775808})"}) {
+                            R"({"gossipsubOverheadRateLimitBytes": 9223372036854775808})",
+                            R"({"serviceDiscoveryFLookup": -1})",
+                            R"({"serviceDiscoveryLookupBucketWaitMs": -1})"}) {
         Libp2pModuleOptions opts;
         bool threw = false;
         try {
@@ -246,7 +257,7 @@ LOGOS_TEST(load_unset_returns_defaults) {
     Libp2pModuleOptions opts = Libp2pModuleOptions::load();
     LOGOS_ASSERT_TRUE(opts.addrs.empty());
     LOGOS_ASSERT_TRUE(opts.bootstrapNodes.empty());
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_TCP);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TCP);
 }
 
 LOGOS_TEST(load_inline_json) {
@@ -254,13 +265,13 @@ LOGOS_TEST(load_inline_json) {
     Libp2pModuleOptions opts = Libp2pModuleOptions::load();
     LOGOS_ASSERT_EQ(opts.addrs.size(), 1u);
     LOGOS_ASSERT_TRUE(opts.addrs[0] == "/ip4/0.0.0.0/tcp/7000");
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_QUIC);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_QUIC);
 }
 
 LOGOS_TEST(load_inline_json_leading_whitespace) {
     ScopedModuleConfig c("  \n\t{\"transport\": \"quic\"}");
     Libp2pModuleOptions opts = Libp2pModuleOptions::load();
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_QUIC);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_QUIC);
 }
 
 LOGOS_TEST(load_from_file) {
@@ -287,7 +298,7 @@ LOGOS_TEST(load_invalid_json_returns_defaults) {
     Libp2pModuleOptions opts = Libp2pModuleOptions::load();
     LOGOS_ASSERT_TRUE(opts.addrs.empty());
     LOGOS_ASSERT_TRUE(opts.bootstrapNodes.empty());
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_TCP);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TCP);
 }
 
 // Valid JSON but a wrong-typed field must not throw out of load().
@@ -302,7 +313,7 @@ LOGOS_TEST(options_defaults) {
     Libp2pModuleOptions opts;
     LOGOS_ASSERT_TRUE(opts.addrs.empty());
     LOGOS_ASSERT_TRUE(opts.bootstrapNodes.empty());
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_TCP);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TCP);
     LOGOS_ASSERT_FALSE(opts.autonat);
     LOGOS_ASSERT_FALSE(opts.autonatV2);
     LOGOS_ASSERT_FALSE(opts.autonatV2Server);
@@ -325,6 +336,8 @@ LOGOS_TEST(options_defaults) {
     LOGOS_ASSERT_EQ(opts.maxConnsPerPeer, 1);
     LOGOS_ASSERT_TRUE(opts.gossipsubTriggerSelf);
     LOGOS_ASSERT_FALSE(opts.mountServiceDiscovery);
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryFLookup, int64_t(0));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryLookupBucketWaitMs, int64_t(0));
     LOGOS_ASSERT_EQ(opts.gossipsubQueueMaxMessages, size_t(1024));
     LOGOS_ASSERT_EQ(opts.gossipsubQueueMaxBytes, size_t(4 * 1024 * 1024));
     LOGOS_ASSERT_EQ(opts.gossipsubMaxMessageSize, int64_t(0));
@@ -337,7 +350,7 @@ LOGOS_TEST(options_designated_init) {
     Libp2pModuleOptions opts{ .circuitRelay = true };
     LOGOS_ASSERT_TRUE(opts.circuitRelay);
     LOGOS_ASSERT_TRUE(opts.addrs.empty());
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_TCP);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TCP);
     LOGOS_ASSERT_FALSE(opts.autonat);
 }
 
@@ -348,7 +361,7 @@ LOGOS_TEST(from_json_valid_overlays_and_sets_ok) {
     LOGOS_ASSERT_TRUE(ok);
     LOGOS_ASSERT_EQ(opts.addrs.size(), 1u);
     LOGOS_ASSERT_TRUE(opts.addrs[0] == "/ip4/0.0.0.0/tcp/9000");
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_QUIC);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_QUIC);
 }
 
 LOGOS_TEST(from_json_invalid_json_clears_ok) {
