@@ -290,6 +290,74 @@ LOGOS_TEST(disco_start_stop_advertising) {
     LOGOS_ASSERT_TRUE(nodeB.stop().success);
 }
 
+LOGOS_TEST(disco_start_advertising_succeeds_when_service_already_advertised) {
+    Libp2pModuleImpl node(discoOptions());
+    LOGOS_ASSERT_TRUE(node.start().success);
+    LOGOS_ASSERT_TRUE(node.discoStart().success);
+
+    std::string serviceId = "repeated-service";
+
+    auto [peerId, addrs] = getPeerInfoPair(node);
+    auto xpr = node.createXpr(addrs, {{serviceId, {}}}, 0);
+    LOGOS_ASSERT_TRUE(xpr.success);
+    std::string advertisement = xpr.value.get<std::string>();
+
+    LOGOS_ASSERT_TRUE(node.discoStartAdvertising(serviceId, advertisement).success);
+    LOGOS_ASSERT_TRUE(node.discoStartAdvertising(serviceId, advertisement).success);
+
+    LOGOS_ASSERT_TRUE(node.stop().success);
+}
+
+LOGOS_TEST(disco_stop_advertising_succeeds_for_service_not_advertised) {
+    Libp2pModuleImpl node(discoOptions());
+    LOGOS_ASSERT_TRUE(node.start().success);
+    LOGOS_ASSERT_TRUE(node.discoStart().success);
+
+    std::string serviceId = "stopped-service";
+
+    auto [peerId, addrs] = getPeerInfoPair(node);
+    auto xpr = node.createXpr(addrs, {{serviceId, {}}}, 0);
+    LOGOS_ASSERT_TRUE(xpr.success);
+    LOGOS_ASSERT_TRUE(
+        node.discoStartAdvertising(serviceId, xpr.value.get<std::string>()).success);
+
+    LOGOS_ASSERT_TRUE(node.discoStopAdvertising(serviceId).success);
+    LOGOS_ASSERT_TRUE(node.discoStopAdvertising(serviceId).success);
+    LOGOS_ASSERT_TRUE(node.discoStopAdvertising("other-service").success);
+
+    LOGOS_ASSERT_TRUE(node.stop().success);
+}
+
+LOGOS_TEST(disco_register_interest_succeeds_when_interest_already_registered) {
+    // TODO: iftech/nim-libp2p#3644
+    Libp2pModuleImpl node(discoOptions());
+    LOGOS_ASSERT_TRUE(node.start().success);
+    LOGOS_ASSERT_TRUE(node.discoStart().success);
+
+    std::string serviceId = "interest-service";
+
+    LOGOS_ASSERT_TRUE(node.discoRegisterInterest(serviceId).success);
+    LOGOS_ASSERT_TRUE(node.discoRegisterInterest(serviceId).success);
+
+    LOGOS_ASSERT_TRUE(node.stop().success);
+}
+
+LOGOS_TEST(disco_unregister_interest_succeeds_without_registered_interest) {
+    Libp2pModuleImpl node(discoOptions());
+    LOGOS_ASSERT_TRUE(node.start().success);
+    LOGOS_ASSERT_TRUE(node.discoStart().success);
+
+    std::string serviceId = "unregistered-service";
+
+    LOGOS_ASSERT_TRUE(node.discoRegisterInterest(serviceId).success);
+
+    LOGOS_ASSERT_TRUE(node.discoUnregisterInterest(serviceId).success);
+    LOGOS_ASSERT_TRUE(node.discoUnregisterInterest(serviceId).success);
+    LOGOS_ASSERT_TRUE(node.discoUnregisterInterest("other-service").success);
+
+    LOGOS_ASSERT_TRUE(node.stop().success);
+}
+
 LOGOS_TEST(disco_random_lookup) {
     Libp2pModuleImpl nodeA(discoOptions());
     Libp2pModuleImpl nodeB(discoOptions());
