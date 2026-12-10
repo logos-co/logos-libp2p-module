@@ -1,11 +1,21 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <logos_test.h>
 #include <plugin.h>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
+
+// Returns at the deadline without failing, so the caller asserts the outcome.
+template <typename Condition>
+void pollUntil(std::chrono::steady_clock::time_point deadline, Condition done) {
+    while (!done() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+}
 
 inline std::pair<std::string, std::vector<std::string>> getPeerInfoPair(Libp2pModuleImpl& node) {
     auto res = node.peerInfo();

@@ -32,11 +32,8 @@ int64_t droppedCount(Libp2pModuleImpl& node, const std::string& topic) {
 // Delivery is asynchronous, so poll to a deadline instead of sleeping a fixed
 // amount and hoping a loaded runner kept up.
 void awaitDropped(Libp2pModuleImpl& node, const std::string& topic, int64_t expected) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (droppedCount(node, topic) != expected &&
-           std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
+    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(5),
+              [&] { return droppedCount(node, topic) == expected; });
     LOGOS_ASSERT_EQ(droppedCount(node, topic), expected);
 }
 
