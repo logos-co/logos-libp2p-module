@@ -297,13 +297,53 @@ LOGOS_TEST(config_gossipsub_rate_limit_without_interval_fails) {
     LOGOS_ASSERT_FALSE(plugin.ok());
 }
 
-LOGOS_TEST(config_disco_lookup_tunables_without_mount_fails) {
-    for (const auto& opts : {Libp2pModuleOptions{ .serviceDiscoveryFLookup = 3 },
-                             Libp2pModuleOptions{ .serviceDiscoveryLookupBucketWaitMs = 250 }}) {
+LOGOS_TEST(config_disco_tunables_at_limits_accepted) {
+    // TODO: iftech/nim-libp2p#3656
+    Libp2pModuleImpl plugin(Libp2pModuleOptions{
+        .mountServiceDiscovery = true,
+        .serviceDiscoveryLookupBucketWaitMs = 9223372036854,
+        .serviceDiscoveryFReturn = 15,
+        .serviceDiscoveryBucketsCount = 256,
+        .serviceDiscoveryRegistrationWindowMs = 9223372036000 });
+    LOGOS_ASSERT_TRUE(plugin.start().success);
+    LOGOS_ASSERT_TRUE(plugin.stop().success);
+}
+
+LOGOS_TEST(config_disco_tunables_without_mount_fails) {
+    for (const auto& opts : {Libp2pModuleOptions{ .serviceDiscoveryMode = SERVICE_DISCOVERY_MODE_CLIENT },
+                             Libp2pModuleOptions{ .serviceDiscoveryKRegister = 2 },
+                             Libp2pModuleOptions{ .serviceDiscoveryKLookup = 2 },
+                             Libp2pModuleOptions{ .serviceDiscoveryFLookup = 3 },
+                             Libp2pModuleOptions{ .serviceDiscoveryAdvertCacheCap = 10 }}) {
         Libp2pModuleImpl plugin(opts);
-        LOGOS_ASSERT_FALSE(plugin.start().success);
+        auto res = plugin.start();
+        LOGOS_ASSERT_FALSE(res.success);
         LOGOS_ASSERT_FALSE(plugin.ok());
+        LOGOS_ASSERT_TRUE(res.error.find("service discovery settings require serviceDiscovery.mount") != std::string::npos);
     }
+}
+
+LOGOS_TEST(config_disco_tunables_out_of_bounds_fails) {
+    for (const auto& opts : {Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryFReturn = 16 },
+                             Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryBucketsCount = 257 },
+                             Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryAdvertExpiryMs = 9223372036855 },
+                             Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryLookupBucketWaitMs = 9223372036855 },
+                             Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryRegistrationWindowMs = 9223372036855 }}) {
+        Libp2pModuleImpl plugin(opts);
+        auto res = plugin.start();
+        LOGOS_ASSERT_FALSE(res.success);
+        LOGOS_ASSERT_FALSE(plugin.ok());
+        LOGOS_ASSERT_TRUE(res.error.find("exceeds the limit of") != std::string::npos);
+    }
+}
+
+LOGOS_TEST(config_disco_registration_window_not_whole_seconds_fails) {
+    Libp2pModuleImpl plugin(Libp2pModuleOptions{
+        .mountServiceDiscovery = true, .serviceDiscoveryRegistrationWindowMs = 1500 });
+    auto res = plugin.start();
+    LOGOS_ASSERT_FALSE(res.success);
+    LOGOS_ASSERT_FALSE(plugin.ok());
+    LOGOS_ASSERT_TRUE(res.error.find("registrationWindowMs must be whole seconds (1500)") != std::string::npos);
 }
 
 LOGOS_TEST(config_tcp_transport) {
