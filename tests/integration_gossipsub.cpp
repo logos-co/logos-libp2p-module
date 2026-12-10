@@ -13,20 +13,8 @@
 #include "test_helpers.h"
 
 namespace {
-// -1 when the topic has no drop series yet.
 int64_t droppedCount(Libp2pModuleImpl& node, const std::string& topic) {
-    // Iterating collectMetrics()["metrics"] walks the temporary after it dies.
-    const auto payload = node.collectMetrics();
-    for (const auto& m : payload["metrics"]) {
-        if (m.value("name", std::string{}) != "libp2p_module_gossipsub_queue_dropped_total") {
-            continue;
-        }
-        if (m["labels"].value("topic", std::string{}) != topic) {
-            continue;
-        }
-        return static_cast<int64_t>(m["value"].get<double>());
-    }
-    return -1;
+    return metricCount(node, "libp2p_module_gossipsub_queue_dropped_total", "topic", topic);
 }
 
 // Delivery is asynchronous, so poll to a deadline instead of sleeping a fixed
