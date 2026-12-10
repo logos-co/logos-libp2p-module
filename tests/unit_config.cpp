@@ -47,11 +47,11 @@ LOGOS_TEST(parse_transport_missing_or_wrong_type_keeps_fallback) {
 }
 
 LOGOS_TEST(parse_service_discovery_mode_server_and_client) {
-    auto server = json::parse(R"({"serviceDiscoveryMode": "server"})");
-    auto client = json::parse(R"({"serviceDiscoveryMode": "client"})");
-    LOGOS_ASSERT_EQ(cfg::parseServiceDiscoveryMode(server, SERVICE_DISCOVERY_MODE_CLIENT),
+    auto serverJson = json::parse(R"({"serviceDiscoveryMode": "server"})");
+    auto clientJson = json::parse(R"({"serviceDiscoveryMode": "client"})");
+    LOGOS_ASSERT_EQ(cfg::parseServiceDiscoveryMode(serverJson, SERVICE_DISCOVERY_MODE_CLIENT),
                     SERVICE_DISCOVERY_MODE_SERVER);
-    LOGOS_ASSERT_EQ(cfg::parseServiceDiscoveryMode(client, SERVICE_DISCOVERY_MODE_SERVER),
+    LOGOS_ASSERT_EQ(cfg::parseServiceDiscoveryMode(clientJson, SERVICE_DISCOVERY_MODE_SERVER),
                     SERVICE_DISCOVERY_MODE_CLIENT);
 }
 
