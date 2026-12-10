@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <unistd.h>
 #include <string>
 
@@ -20,6 +21,9 @@ struct ScopedModuleConfig {
     }
     ~ScopedModuleConfig() { unsetenv("LIBP2P_MODULE_CONFIG"); }
 };
+
+// The binding's MaxDurationMs.
+constexpr int64_t maxDurationMs = std::numeric_limits<int64_t>::max() / 1000000;
 }
 
 LOGOS_TEST(config_from_json_overlay) {
@@ -301,10 +305,10 @@ LOGOS_TEST(config_disco_tunables_at_limits_accepted) {
     // TODO: iftech/nim-libp2p#3656
     Libp2pModuleImpl plugin(Libp2pModuleOptions{
         .mountServiceDiscovery = true,
-        .serviceDiscoveryLookupBucketWaitMs = 9223372036854,
+        .serviceDiscoveryLookupBucketWaitMs = maxDurationMs,
         .serviceDiscoveryFReturn = 15,
         .serviceDiscoveryBucketsCount = 256,
-        .serviceDiscoveryRegistrationWindowMs = 9223372036000 });
+        .serviceDiscoveryRegistrationWindowMs = maxDurationMs / 1000 * 1000 });
     LOGOS_ASSERT_TRUE(plugin.start().success);
     LOGOS_ASSERT_TRUE(plugin.stop().success);
 }
@@ -323,12 +327,12 @@ LOGOS_TEST(config_disco_tunables_without_mount_fails) {
     }
 }
 
-LOGOS_TEST(config_disco_tunables_out_of_bounds_fails) {
+LOGOS_TEST(config_disco_tunables_above_limits_fails) {
     for (const auto& opts : {Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryFReturn = 16 },
                              Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryBucketsCount = 257 },
-                             Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryAdvertExpiryMs = 9223372036855 },
-                             Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryLookupBucketWaitMs = 9223372036855 },
-                             Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryRegistrationWindowMs = 9223372036855 }}) {
+                             Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryAdvertExpiryMs = maxDurationMs + 1 },
+                             Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryLookupBucketWaitMs = maxDurationMs + 1 },
+                             Libp2pModuleOptions{ .mountServiceDiscovery = true, .serviceDiscoveryRegistrationWindowMs = maxDurationMs + 1 }}) {
         Libp2pModuleImpl plugin(opts);
         auto res = plugin.start();
         LOGOS_ASSERT_FALSE(res.success);

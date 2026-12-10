@@ -166,11 +166,11 @@ A `timeoutMs` of 0 or less uses the default 10 s, and the shorter forms use it t
 | `serviceDiscoveryKRegister` | `0` | Registrars per bucket that get each advertisement. `0` keeps the core 3. |
 | `serviceDiscoveryKLookup` | `0` | Peers a lookup queries per bucket. `0` keeps the core 5. |
 | `serviceDiscoveryFLookup` | `0` | Advertisements after which a lookup stops. `0` keeps the core 30. |
-| `serviceDiscoveryLookupBucketWaitMs` | `0` | Wait on one bucket before the lookup queries the next one. Slow queries keep running, and their replies still count. `0` keeps the core 1 s. |
+| `serviceDiscoveryLookupBucketWaitMs` | `0` | Wait on one bucket before the lookup queries the next one. Slow queries keep running, and their replies still count. Values above 9223372036854 fail node creation. `0` keeps the core 1 s. |
 | `serviceDiscoveryFReturn` | `0` | Advertisements a registrar returns per reply, and as many closer peers. Values above 15 fail node creation. `0` keeps the core 10. |
 | `serviceDiscoveryBucketsCount` | `0` | Buckets in each service routing table. Values above 256 fail node creation. `0` keeps the core 16. |
-| `serviceDiscoveryAdvertExpiryMs` | `0` | Lifetime of an accepted advertisement. `0` keeps the core 900 s. |
-| `serviceDiscoveryRegistrationWindowMs` | `0` | Window in which a registrar takes a ticket retry. Only whole seconds are accepted. `0` keeps the core 1 s. |
+| `serviceDiscoveryAdvertExpiryMs` | `0` | Lifetime of an accepted advertisement. Values above 9223372036854 fail node creation. `0` keeps the core 900 s. |
+| `serviceDiscoveryRegistrationWindowMs` | `0` | Window in which a registrar takes a ticket retry. Only whole seconds are accepted. Values above 9223372036854 fail node creation. `0` keeps the core 1 s. |
 | `serviceDiscoveryAdvertCacheCap` | `0` | Advertisements a registrar keeps. `0` keeps the core 1000. |
 
 A non-default value in any of these keys needs `mountServiceDiscovery`, or node creation fails.
