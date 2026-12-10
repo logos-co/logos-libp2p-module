@@ -26,8 +26,9 @@ When the module is loaded by `logoscore`, it is constructed without arguments, s
 options are supplied through the `LIBP2P_MODULE_CONFIG` environment variable — set
 to either inline JSON or a path to a JSON file. The config is overlaid onto the
 defaults at load time; every key is optional, and an omitted key keeps its default.
-If the config is unset, unreadable, not valid JSON, or has a wrong-typed field, the
-module logs a warning and falls back to the full default options.
+If the config is unset, unreadable, not valid JSON, or has a wrong-typed field or
+an unknown `serviceDiscoveryMode`, the module logs a warning and falls back to
+the full default options.
 
 ```bash
 # inline
@@ -161,10 +162,18 @@ A `timeoutMs` of 0 or less uses the default 10 s, and the shorter forms use it t
 
 | Key | Default | Meaning |
 | --- | --- | --- |
+| `serviceDiscoveryMode` | `"server"` | `"server"` or `"client"`. A `"client"` looks up services but serves no requests and registers no advertisements. Any other value fails `createNode`. |
+| `serviceDiscoveryKRegister` | `0` | Registrars per bucket that get each advertisement. `0` keeps the core 3. |
+| `serviceDiscoveryKLookup` | `0` | Peers a lookup queries per bucket. `0` keeps the core 5. |
 | `serviceDiscoveryFLookup` | `0` | Advertisements after which a lookup stops. `0` keeps the core 30. |
 | `serviceDiscoveryLookupBucketWaitMs` | `0` | Wait on one bucket before the lookup queries the next one. Slow queries keep running, and their replies still count. `0` keeps the core 1 s. |
+| `serviceDiscoveryFReturn` | `0` | Advertisements a registrar returns per reply, and as many closer peers. Values above 15 fail node creation. `0` keeps the core 10. |
+| `serviceDiscoveryBucketsCount` | `0` | Buckets in each service routing table. Values above 256 fail node creation. `0` keeps the core 16. |
+| `serviceDiscoveryAdvertExpiryMs` | `0` | Lifetime of an accepted advertisement. `0` keeps the core 900 s. |
+| `serviceDiscoveryRegistrationWindowMs` | `0` | Window in which a registrar takes a ticket retry. Only whole seconds are accepted. `0` keeps the core 1 s. |
+| `serviceDiscoveryAdvertCacheCap` | `0` | Advertisements a registrar keeps. `0` keeps the core 1000. |
 
-Both keys need `mountServiceDiscovery`, or node creation fails.
+A non-default value in any of these keys needs `mountServiceDiscovery`, or node creation fails.
 
 If the Nim worker stalls, `ok` returns `false` and `status` reports `libp2p not responding`. Call `rebuild` to destroy the node and create a fresh one from the current config, then `start` it again. Subscriptions and mounted protocols do not survive a rebuild. When an `emitEvent` handler is stuck in the stalled node, `rebuild` retires that event thread and starts a new one, and the backlog and `gossipsubNextMessage` queues start empty.
 
