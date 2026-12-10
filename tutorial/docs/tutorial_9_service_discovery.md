@@ -328,7 +328,7 @@ or a protobuf and nothing is mangled on the way in.
   - `discoStart()` / `discoStop()` control the discovery service
   - `discoStartAdvertising()` / `discoStopAdvertising()` manage ads
   - `discoRegisterInterest()` / `discoUnregisterInterest()` manage subscriptions
-  - `discoLookup()` returns the encoded advertisements for a service
+  - `discoLookup()` returns the encoded advertisements for a service; with `timeoutMs`, it returns the ads found before the limit
   - `discoRandomLookup()` returns unsigned peer records from a random walk
   - `createXpr()` / `decodeXpr()` work with signed peer records
 

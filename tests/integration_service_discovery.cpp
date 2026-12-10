@@ -11,9 +11,9 @@ static Libp2pModuleOptions discoOptions() {
 }
 
 static std::unique_ptr<Libp2pModuleImpl> startDiscoPeer(
-    const std::string& bootstrapId, const std::vector<std::string>& bootstrapAddrs)
+    const std::string& bootstrapId, const std::vector<std::string>& bootstrapAddrs,
+    Libp2pModuleOptions opts = discoOptions())
 {
-    Libp2pModuleOptions opts = discoOptions();
     opts.bootstrapNodes = { {bootstrapId, bootstrapAddrs} };
     auto node = std::make_unique<Libp2pModuleImpl>(opts);
     LOGOS_ASSERT_TRUE(node->start().success);
@@ -38,8 +38,11 @@ LOGOS_TEST(disco_advertise_and_lookup) {
     LOGOS_ASSERT_TRUE(nodeC.discoStart().success);
     auto [peerIdC, addrsC] = getPeerInfoPair(nodeC);
 
+    Libp2pModuleOptions seekerOpts = discoOptions();
+    seekerOpts.serviceDiscoveryFLookup = 1;
+    seekerOpts.serviceDiscoveryLookupBucketWaitMs = 100;
     auto nodeA = startDiscoPeer(peerIdC, addrsC);
-    auto nodeB = startDiscoPeer(peerIdC, addrsC);
+    auto nodeB = startDiscoPeer(peerIdC, addrsC, seekerOpts);
 
     std::string serviceId = "test-service";
     LOGOS_ASSERT_TRUE(nodeA->discoStartAdvertising(serviceId, "", "").success);
@@ -47,11 +50,11 @@ LOGOS_TEST(disco_advertise_and_lookup) {
 
     std::this_thread::sleep_for(std::chrono::milliseconds(2000));
 
-    auto res = nodeB->discoLookup(serviceId, "");
+    auto res = nodeB->discoLookup(serviceId, "", 5000);
     LOGOS_ASSERT_TRUE(res.success);
 
     auto records = res.value;
-    LOGOS_ASSERT_FALSE(records.empty());
+    LOGOS_ASSERT_EQ(records.size(), size_t(1));
 
     auto [peerIdA, addrsA] = getPeerInfoPair(*nodeA);
     LOGOS_ASSERT_TRUE(records[0].is_string());
@@ -96,6 +99,22 @@ LOGOS_TEST(disco_advertise_with_data) {
     LOGOS_ASSERT_TRUE(nodeC.discoStop().success);
 
     LOGOS_ASSERT_TRUE(nodeA->stop().success);
+    LOGOS_ASSERT_TRUE(nodeB->stop().success);
+    LOGOS_ASSERT_TRUE(nodeC.stop().success);
+}
+
+LOGOS_TEST(disco_lookup_deadline_returns_success) {
+    Libp2pModuleImpl nodeC(discoOptions());
+    LOGOS_ASSERT_TRUE(nodeC.start().success);
+    LOGOS_ASSERT_TRUE(nodeC.discoStart().success);
+    auto [peerIdC, addrsC] = getPeerInfoPair(nodeC);
+
+    auto nodeB = startDiscoPeer(peerIdC, addrsC);
+
+    auto res = nodeB->discoLookup("no-such-service", "", 1);
+    LOGOS_ASSERT_TRUE(res.success);
+    LOGOS_ASSERT_TRUE(res.value.is_array());
+
     LOGOS_ASSERT_TRUE(nodeB->stop().success);
     LOGOS_ASSERT_TRUE(nodeC.stop().success);
 }

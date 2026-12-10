@@ -155,6 +155,17 @@ form `discoStartAdvertising` takes. Pass an element to `decodeXpr` to read `peer
 `{peerId, seqNo, addrs, services}` objects.
 `discoRandomLookup` still returns those objects, because random-walk records are unsigned.
 
+`discoLookup <serviceId> <serviceData> <timeoutMs>` limits the lookup to `timeoutMs`.
+When the limit passes, the call returns the advertisements found so far, which can be an empty array.
+A `timeoutMs` of 0 or less uses the default 10 s, and the shorter forms use it too.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `serviceDiscoveryFLookup` | `0` | Advertisements after which a lookup stops. `0` keeps the core 30. |
+| `serviceDiscoveryLookupBucketWaitMs` | `0` | Wait on one bucket before the lookup queries the next one. Slow queries keep running, and their replies still count. `0` keeps the core 1 s. |
+
+Both keys need `mountServiceDiscovery`, or node creation fails.
+
 If the Nim worker stalls, `ok` returns `false` and `status` reports `libp2p not responding`. Call `rebuild` to destroy the node and create a fresh one from the current config, then `start` it again. Subscriptions and mounted protocols do not survive a rebuild. When an `emitEvent` handler is stuck in the stalled node, `rebuild` retires that event thread and starts a new one, and the backlog and `gossipsubNextMessage` queues start empty.
 
 `logoscore` only relays a generic "call failed" to the CLI; the specific reason
@@ -198,6 +209,9 @@ Each stream read ends after `timeoutMs` and fails with "read timeout". A
 `timeoutMs` of 0 or less uses the default 10 s limit. A read that times out
 resets the stream, because a cut message cannot resync, so every later read on
 it fails. Open a new stream to continue.
+
+`connectPeer`, `dialWithAddrs` and `protocolRequest` fail with "dial timeout" after `timeoutMs`. A
+`timeoutMs` of 0 or less uses the default 10 s limit.
 
 The module boundary carries no push events, so an inbound stream waits in a
 per-protocol queue and the consumer polls it with `protocolAcceptStream`.

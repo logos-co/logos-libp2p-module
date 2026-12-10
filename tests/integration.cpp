@@ -322,7 +322,7 @@ LOGOS_TEST(integration_create_node_invalid_nat_config_fails) {
 LOGOS_TEST(integration_quic_ping_round_trip) {
     const int PING_SIZE = 32;
 
-    Libp2pModuleOptions opts{ .transport = TRANSPORT_TYPE_QUIC };
+    Libp2pModuleOptions opts{ .transport = TRANSPORT_QUIC };
 
     Libp2pModuleImpl nodeA(opts);
     Libp2pModuleImpl nodeB(opts);
