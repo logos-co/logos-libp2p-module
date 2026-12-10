@@ -22,23 +22,6 @@ static std::unique_ptr<Libp2pModuleImpl> startDiscoPeer(
     return node;
 }
 
-// Returns 0 until the counter has its first sample.
-static int64_t metricCount(Libp2pModuleImpl& node, const std::string& metricName,
-                           const std::string& labelName, const std::string& labelValue) {
-    // payload keeps the result alive. A loop over collectMetrics()["metrics"] reads freed memory.
-    const auto payload = node.collectMetrics();
-    for (const auto& m : payload["metrics"]) {
-        if (m.value("name", std::string{}) != metricName) {
-            continue;
-        }
-        if (m["labels"].value(labelName, std::string{}) != labelValue) {
-            continue;
-        }
-        return static_cast<int64_t>(m["value"].get<double>());
-    }
-    return 0;
-}
-
 LOGOS_TEST(disco_start_stop) {
     Libp2pModuleImpl node(discoOptions());
     LOGOS_ASSERT_TRUE(node.start().success);
@@ -329,7 +312,7 @@ LOGOS_TEST(disco_advertised_ad_drops_out_of_lookups_after_e) {
 
     std::string serviceId = "expiry-service";
 
-    const auto advertiseTime = std::chrono::steady_clock::now();
+    auto advertiseTime = std::chrono::steady_clock::now();
     LOGOS_ASSERT_TRUE(advertiserNode->discoStartAdvertising(serviceId, "", "").success);
 
     // discovererNode finds the ad within E.
@@ -403,16 +386,19 @@ LOGOS_TEST(disco_advertiser_registers_with_k_register_registrars_per_bucket) {
     LOGOS_ASSERT_TRUE(advertiserNode.discoStartAdvertising(serviceId, "", "").success);
 
     // Two registrars from each of the 2 buckets, plus the advertiser's own registration.
-    int64_t confirmedCount = 0;
     pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        confirmedCount =
-            metricCount(advertiserNode, "cd_register_requests_total", "status", "Confirmed");
-        return confirmedCount >= baselineCount + 5;
+        return metricCount(advertiserNode, "cd_register_requests_total", "status", "Confirmed") >=
+               baselineCount + 5;
     });
-    LOGOS_ASSERT_EQ(confirmedCount, baselineCount + 5);
+    LOGOS_ASSERT_EQ(
+        metricCount(advertiserNode, "cd_register_requests_total", "status", "Confirmed"),
+        baselineCount + 5);
 
     // The third registrar in each bucket gets no REGISTER.
-    std::this_thread::sleep_for(std::chrono::milliseconds(2000));
+    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
+        return metricCount(advertiserNode, "cd_register_requests_total", "status", "Confirmed") >
+               baselineCount + 5;
+    });
     LOGOS_ASSERT_EQ(
         metricCount(advertiserNode, "cd_register_requests_total", "status", "Confirmed"),
         baselineCount + 5);

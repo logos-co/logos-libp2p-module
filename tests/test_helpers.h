@@ -17,6 +17,23 @@ void pollUntil(std::chrono::steady_clock::time_point deadline, Condition done) {
     }
 }
 
+// Returns 0 until the counter has its first sample.
+inline int64_t metricCount(Libp2pModuleImpl& node, const std::string& metricName,
+                           const std::string& labelName, const std::string& labelValue) {
+    // payload keeps the result alive. A loop over collectMetrics()["metrics"] reads freed memory.
+    const auto payload = node.collectMetrics();
+    for (const auto& m : payload["metrics"]) {
+        if (m.value("name", std::string{}) != metricName) {
+            continue;
+        }
+        if (m["labels"].value(labelName, std::string{}) != labelValue) {
+            continue;
+        }
+        return static_cast<int64_t>(m["value"].get<double>());
+    }
+    return 0;
+}
+
 inline std::pair<std::string, std::vector<std::string>> getPeerInfoPair(Libp2pModuleImpl& node) {
     auto res = node.peerInfo();
     auto info = res.value;
