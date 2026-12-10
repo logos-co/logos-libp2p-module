@@ -22,6 +22,23 @@ static std::unique_ptr<Libp2pModuleImpl> startDiscoPeer(
     return node;
 }
 
+// Returns 0 until the counter has its first sample.
+static int64_t metricCount(Libp2pModuleImpl& node, const std::string& metricName,
+                           const std::string& labelName, const std::string& labelValue) {
+    // payload keeps the result alive. A loop over collectMetrics()["metrics"] reads freed memory.
+    const auto payload = node.collectMetrics();
+    for (const auto& m : payload["metrics"]) {
+        if (m.value("name", std::string{}) != metricName) {
+            continue;
+        }
+        if (m["labels"].value(labelName, std::string{}) != labelValue) {
+            continue;
+        }
+        return static_cast<int64_t>(m["value"].get<double>());
+    }
+    return 0;
+}
+
 LOGOS_TEST(disco_start_stop) {
     Libp2pModuleImpl node(discoOptions());
     LOGOS_ASSERT_TRUE(node.start().success);
@@ -288,6 +305,120 @@ LOGOS_TEST(disco_start_stop_advertising) {
 
     LOGOS_ASSERT_TRUE(nodeA.stop().success);
     LOGOS_ASSERT_TRUE(nodeB.stop().success);
+}
+
+LOGOS_TEST(disco_advertised_ad_drops_out_of_lookups_after_e) {
+    // registrarNode keeps an ad for E = 2 s.
+    Libp2pModuleOptions registrarOpts = discoOptions();
+    registrarOpts.serviceDiscoveryAdvertExpiryMs = 2000;
+    Libp2pModuleImpl registrarNode(registrarOpts);
+    LOGOS_ASSERT_TRUE(registrarNode.start().success);
+    LOGOS_ASSERT_TRUE(registrarNode.discoStart().success);
+    auto [registrarPeerId, registrarAddrs] = getPeerInfoPair(registrarNode);
+
+    // advertiserNode uses the same E, because it also registers the ad with itself.
+    auto advertiserNode = startDiscoPeer(registrarPeerId, registrarAddrs, registrarOpts);
+    auto [advertiserPeerId, advertiserAddrs] = getPeerInfoPair(*advertiserNode);
+
+    // discovererNode is a client whose lookup stops at the first ad, with a short bucket wait.
+    Libp2pModuleOptions discovererOpts = discoOptions();
+    discovererOpts.serviceDiscoveryMode = SERVICE_DISCOVERY_MODE_CLIENT;
+    discovererOpts.serviceDiscoveryFLookup = 1;
+    discovererOpts.serviceDiscoveryLookupBucketWaitMs = 100;
+    auto discovererNode = startDiscoPeer(registrarPeerId, registrarAddrs, discovererOpts);
+
+    std::string serviceId = "expiry-service";
+
+    const auto advertiseTime = std::chrono::steady_clock::now();
+    LOGOS_ASSERT_TRUE(advertiserNode->discoStartAdvertising(serviceId, "", "").success);
+
+    // discovererNode finds the ad within E.
+    StdLogosResult res;
+    pollUntil(advertiseTime + std::chrono::seconds(2), [&] {
+        res = discovererNode->discoLookup(serviceId, "", 5000);
+        LOGOS_ASSERT_TRUE(res.success);
+        return !res.value.empty();
+    });
+
+    LOGOS_ASSERT_FALSE(res.value.empty());
+    auto decoded = discovererNode->decodeXpr(res.value[0].get<std::string>());
+    LOGOS_ASSERT_TRUE(decoded.success);
+    LOGOS_ASSERT_EQ(decoded.value["peerId"].get<std::string>(), advertiserPeerId);
+
+    // advertiserNode stops advertising; registrars still hold the ad until E.
+    LOGOS_ASSERT_TRUE(advertiserNode->discoStopAdvertising(serviceId).success);
+
+    // discovererNode looks up until the ad drops out.
+    pollUntil(advertiseTime + std::chrono::seconds(4), [&] {
+        res = discovererNode->discoLookup(serviceId, "", 5000);
+        LOGOS_ASSERT_TRUE(res.success);
+        return res.value.empty();
+    });
+
+    LOGOS_ASSERT_TRUE(res.value.empty());
+    // A registrar keeps the ad for E after its admission.
+    LOGOS_ASSERT_TRUE(std::chrono::steady_clock::now() >= advertiseTime + std::chrono::seconds(2));
+
+    LOGOS_ASSERT_TRUE(discovererNode->stop().success);
+    LOGOS_ASSERT_TRUE(advertiserNode->stop().success);
+    LOGOS_ASSERT_TRUE(registrarNode.stop().success);
+}
+
+LOGOS_TEST(disco_advertiser_registers_with_k_register_registrars_per_bucket) {
+    // These keys put three registrars in each of the 2 buckets, one more than K_register.
+    std::vector<std::string> registrarKeys = {
+        "080212205195a1e608f9f47d62d00ad59eebe0a63eace6508e39fb05906d4788d9b9c8ba",
+        "0802122080b97801e4b8076e7bad4e122ac8dc8a57cfd09929a03634c467bb6bb85a791a",
+        "08021220ca247d03b11a986aaa459ca78130d8f8e554ca851fefe613cd9c0369ad7991ef",
+        "080212209505e014cc061a533177eb263ab03d015fe67f7782430fb0ebcca75d5cb7610e",
+        "08021220f3775fb83bd8b57229fdedccdd68c5d0e908e254fc0de90bc5530de2979af6b4",
+        "080212205d6fcdc1c155673d543180ba93b592c21ddddeafc1c5f67a917a95c70ebb297e",
+    };
+
+    // advertiserNode bootstraps from all six registrarNodes, with K_register = 2 over 2 buckets.
+    std::vector<std::unique_ptr<Libp2pModuleImpl>> registrarNodes;
+    Libp2pModuleOptions advertiserOpts = discoOptions();
+    advertiserOpts.serviceDiscoveryKRegister = 2;
+    advertiserOpts.serviceDiscoveryBucketsCount = 2;
+    for (const auto& key : registrarKeys) {
+        Libp2pModuleOptions registrarOpts = discoOptions();
+        registrarOpts.privKey = decodeHex(key);
+        registrarNodes.push_back(std::make_unique<Libp2pModuleImpl>(registrarOpts));
+        LOGOS_ASSERT_TRUE(registrarNodes.back()->start().success);
+        LOGOS_ASSERT_TRUE(registrarNodes.back()->discoStart().success);
+        advertiserOpts.bootstrapNodes.push_back(getPeerInfoPair(*registrarNodes.back()));
+    }
+
+    Libp2pModuleImpl advertiserNode(advertiserOpts);
+    LOGOS_ASSERT_TRUE(advertiserNode.start().success);
+    LOGOS_ASSERT_TRUE(advertiserNode.discoStart().success);
+    auto [registrarPeerId, registrarAddrs] = advertiserOpts.bootstrapNodes.front();
+    LOGOS_ASSERT_TRUE(advertiserNode.connectPeer(registrarPeerId, registrarAddrs, 5000).success);
+
+    std::string serviceId = "spread-service";
+    // Every node in this process counts into the one registrar-side counter.
+    int64_t baselineCount =
+        metricCount(advertiserNode, "cd_register_requests_total", "status", "Confirmed");
+
+    LOGOS_ASSERT_TRUE(advertiserNode.discoStartAdvertising(serviceId, "", "").success);
+
+    // Two registrars from each of the 2 buckets, plus the advertiser's own registration.
+    int64_t confirmedCount = 0;
+    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
+        confirmedCount =
+            metricCount(advertiserNode, "cd_register_requests_total", "status", "Confirmed");
+        return confirmedCount >= baselineCount + 5;
+    });
+    LOGOS_ASSERT_EQ(confirmedCount, baselineCount + 5);
+
+    // The third registrar in each bucket gets no REGISTER.
+    std::this_thread::sleep_for(std::chrono::milliseconds(2000));
+    LOGOS_ASSERT_EQ(
+        metricCount(advertiserNode, "cd_register_requests_total", "status", "Confirmed"),
+        baselineCount + 5);
+
+    LOGOS_ASSERT_TRUE(advertiserNode.stop().success);
+    for (auto& node : registrarNodes) LOGOS_ASSERT_TRUE(node->stop().success);
 }
 
 LOGOS_TEST(disco_start_advertising_succeeds_when_service_already_advertised) {
