@@ -436,16 +436,15 @@ LOGOS_TEST(disco_stop_advertising_succeeds_for_service_not_advertised) {
     LOGOS_ASSERT_TRUE(node.stop().success);
 }
 
-LOGOS_TEST(disco_register_interest_succeeds_when_interest_already_registered) {
-    // TODO: iftech/nim-libp2p#3644
+LOGOS_TEST(disco_register_interest_returns_false_when_interest_already_registered) {
     Libp2pModuleImpl node(discoOptions());
     LOGOS_ASSERT_TRUE(node.start().success);
     LOGOS_ASSERT_TRUE(node.discoStart().success);
 
     std::string serviceId = "interest-service";
 
-    LOGOS_ASSERT_TRUE(node.discoRegisterInterest(serviceId).success);
-    LOGOS_ASSERT_TRUE(node.discoRegisterInterest(serviceId).success);
+    LOGOS_ASSERT_EQ(node.discoRegisterInterest(serviceId).value, true);
+    LOGOS_ASSERT_EQ(node.discoRegisterInterest(serviceId).value, false);
 
     LOGOS_ASSERT_TRUE(node.stop().success);
 }
