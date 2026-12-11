@@ -14,7 +14,7 @@ static std::unique_ptr<Libp2pModuleImpl> startDiscoPeer(
     const std::string& bootstrapId, const std::vector<std::string>& bootstrapAddrs,
     Libp2pModuleOptions opts = discoOptions())
 {
-    opts.bootstrapNodes = { {bootstrapId, bootstrapAddrs} };
+    opts.bootstrapNodes.push_back({bootstrapId, bootstrapAddrs});
     auto node = std::make_unique<Libp2pModuleImpl>(opts);
     LOGOS_ASSERT_TRUE(node->start().success);
     LOGOS_ASSERT_TRUE(node->discoStart().success);
@@ -22,8 +22,24 @@ static std::unique_ptr<Libp2pModuleImpl> startDiscoPeer(
     return node;
 }
 
+// Every node in this process adds to these counters.
 static int64_t confirmedCount(Libp2pModuleImpl& node) {
     return metricCount(node, "cd_register_requests_total", "status", "Confirmed");
+}
+
+// The gauge counts the registration tasks for other registrars and carries no label.
+static int64_t pendingActionsCount(Libp2pModuleImpl& node) {
+    return metricCount(node, "cd_advertiser_pending_actions", "", "");
+}
+
+// TODO: iftech/nim-libp2p#3670
+static int64_t registerSentCount(Libp2pModuleImpl& node) {
+    return metricCount(node, "cd_messages_sent_total", "type", "ok(register)");
+}
+
+// TODO: iftech/nim-libp2p#3670
+static int64_t getAdsSentCount(Libp2pModuleImpl& node) {
+    return metricCount(node, "cd_messages_sent_total", "type", "ok(getAds)");
 }
 
 LOGOS_TEST(disco_start_stop) {
@@ -32,6 +48,74 @@ LOGOS_TEST(disco_start_stop) {
 
     LOGOS_ASSERT_TRUE(node.discoStart().success);
     LOGOS_ASSERT_TRUE(node.discoStop().success);
+
+    LOGOS_ASSERT_TRUE(node.stop().success);
+}
+
+LOGOS_TEST(disco_registrations_run_between_start_and_stop) {
+    Libp2pModuleImpl registrarNode(discoOptions());
+    LOGOS_ASSERT_TRUE(registrarNode.start().success);
+    LOGOS_ASSERT_TRUE(registrarNode.discoStart().success);
+    auto [registrarPeerId, registrarAddrs] = getPeerInfoPair(registrarNode);
+
+    auto advertiserNode = startDiscoPeer(registrarPeerId, registrarAddrs);
+    auto [advertiserPeerId, advertiserAddrs] = getPeerInfoPair(*advertiserNode);
+
+    // discovererNode runs as a client, so it admits no REGISTER and keeps no copy of the ad.
+    Libp2pModuleOptions discovererOpts = discoOptions();
+    discovererOpts.serviceDiscoveryMode = SERVICE_DISCOVERY_MODE_CLIENT;
+    discovererOpts.serviceDiscoveryFLookup = 1;
+    discovererOpts.serviceDiscoveryLookupBucketWaitMs = 100;
+    auto discovererNode = startDiscoPeer(registrarPeerId, registrarAddrs, discovererOpts);
+
+    std::string serviceId = "lifecycle-service";
+
+    auto xpr = advertiserNode->createXpr(advertiserAddrs, {{serviceId, {}}}, 0);
+    LOGOS_ASSERT_TRUE(xpr.success);
+    std::string advertisement = xpr.value.get<std::string>();
+    int64_t baselineCount = confirmedCount(*advertiserNode);
+
+    LOGOS_ASSERT_TRUE(advertiserNode->discoStartAdvertising(serviceId, advertisement).success);
+
+    StdLogosResult res;
+    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
+        res = discovererNode->discoLookup(serviceId, "", 5000);
+        LOGOS_ASSERT_TRUE(res.success);
+        return !res.value.empty();
+    });
+
+    LOGOS_ASSERT_FALSE(res.value.empty());
+    LOGOS_ASSERT_EQ(res.value[0].get<std::string>(), advertisement);
+
+    // registrarNode admits the ad, and advertiserNode also registers it with itself.
+    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
+        return confirmedCount(*advertiserNode) >= baselineCount + 2;
+    });
+    LOGOS_ASSERT_EQ(confirmedCount(*advertiserNode), baselineCount + 2);
+
+    LOGOS_ASSERT_TRUE(pendingActionsCount(*advertiserNode) > 0);
+    LOGOS_ASSERT_TRUE(advertiserNode->discoStop().success);
+    LOGOS_ASSERT_EQ(pendingActionsCount(*advertiserNode), 0);
+
+    LOGOS_ASSERT_TRUE(discovererNode->stop().success);
+    LOGOS_ASSERT_TRUE(advertiserNode->stop().success);
+    LOGOS_ASSERT_TRUE(registrarNode.stop().success);
+}
+
+LOGOS_TEST(disco_start_advertising_fails_after_resume_for_service_advertised_before_stop) {
+    // TODO: iftech/nim-libp2p#3669
+    Libp2pModuleImpl node(discoOptions());
+    LOGOS_ASSERT_TRUE(node.start().success);
+
+    std::string serviceId = "resumed-service";
+
+    LOGOS_ASSERT_TRUE(node.discoStartAdvertising(serviceId, "", "").success);
+    LOGOS_ASSERT_TRUE(node.discoStop().success);
+    LOGOS_ASSERT_TRUE(node.discoStart().success);
+    LOGOS_ASSERT_FALSE(node.discoStartAdvertising(serviceId, "", "").success);
+
+    LOGOS_ASSERT_TRUE(node.discoStopAdvertising(serviceId).success);
+    LOGOS_ASSERT_TRUE(node.discoStartAdvertising(serviceId, "", "").success);
 
     LOGOS_ASSERT_TRUE(node.stop().success);
 }
@@ -260,41 +344,7 @@ LOGOS_TEST(disco_advertise_rejects_bad_xpr) {
     LOGOS_ASSERT_TRUE(node.stop().success);
 }
 
-LOGOS_TEST(disco_start_stop_advertising) {
-    Libp2pModuleImpl nodeA(discoOptions());
-    Libp2pModuleImpl nodeB(discoOptions());
-
-    LOGOS_ASSERT_TRUE(nodeA.start().success);
-    LOGOS_ASSERT_TRUE(nodeB.start().success);
-
-    LOGOS_ASSERT_TRUE(nodeA.discoStart().success);
-    LOGOS_ASSERT_TRUE(nodeB.discoStart().success);
-
-    auto [peerIdA, addrsA] = getPeerInfoPair(nodeA);
-    LOGOS_ASSERT_TRUE(nodeB.connectPeer(peerIdA, addrsA, 500).success);
-
-    std::string serviceId = "ephemeral-service";
-
-    LOGOS_ASSERT_TRUE(nodeA.discoStartAdvertising(serviceId, "", "").success);
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
-
-    LOGOS_ASSERT_TRUE(nodeA.discoStopAdvertising(serviceId).success);
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
-
-    auto res = nodeB.discoLookup(serviceId, "");
-    LOGOS_ASSERT_TRUE(res.success);
-
-    auto records = res.value;
-    LOGOS_ASSERT_TRUE(records.empty());
-
-    LOGOS_ASSERT_TRUE(nodeA.discoStop().success);
-    LOGOS_ASSERT_TRUE(nodeB.discoStop().success);
-
-    LOGOS_ASSERT_TRUE(nodeA.stop().success);
-    LOGOS_ASSERT_TRUE(nodeB.stop().success);
-}
-
-LOGOS_TEST(disco_advertised_ad_drops_out_of_lookups_after_e) {
+LOGOS_TEST(disco_stopped_ad_stays_out_of_lookups_after_e) {
     // registrarNode keeps an ad for E = 2 s.
     Libp2pModuleOptions registrarOpts = discoOptions();
     registrarOpts.serviceDiscoveryAdvertExpiryMs = 2000;
@@ -312,12 +362,19 @@ LOGOS_TEST(disco_advertised_ad_drops_out_of_lookups_after_e) {
     discovererOpts.serviceDiscoveryMode = SERVICE_DISCOVERY_MODE_CLIENT;
     discovererOpts.serviceDiscoveryFLookup = 1;
     discovererOpts.serviceDiscoveryLookupBucketWaitMs = 100;
+    // discovererNode also queries advertiserNode, whose own registrar holds the ad too.
+    discovererOpts.bootstrapNodes.push_back({advertiserPeerId, advertiserAddrs});
     auto discovererNode = startDiscoPeer(registrarPeerId, registrarAddrs, discovererOpts);
 
     std::string serviceId = "expiry-service";
 
+    auto xpr = advertiserNode->createXpr(advertiserAddrs, {{serviceId, {}}}, 0);
+    LOGOS_ASSERT_TRUE(xpr.success);
+    std::string advertisement = xpr.value.get<std::string>();
+    int64_t baselineCount = registerSentCount(*advertiserNode);
+
     auto advertiseTime = std::chrono::steady_clock::now();
-    LOGOS_ASSERT_TRUE(advertiserNode->discoStartAdvertising(serviceId, "", "").success);
+    LOGOS_ASSERT_TRUE(advertiserNode->discoStartAdvertising(serviceId, advertisement).success);
 
     // discovererNode finds the ad within E.
     StdLogosResult res;
@@ -328,9 +385,13 @@ LOGOS_TEST(disco_advertised_ad_drops_out_of_lookups_after_e) {
     });
 
     LOGOS_ASSERT_FALSE(res.value.empty());
-    auto decoded = discovererNode->decodeXpr(res.value[0].get<std::string>());
-    LOGOS_ASSERT_TRUE(decoded.success);
-    LOGOS_ASSERT_EQ(decoded.value["peerId"].get<std::string>(), advertiserPeerId);
+    LOGOS_ASSERT_EQ(res.value[0].get<std::string>(), advertisement);
+
+    // Only the REGISTER to registrarNode crosses a stream, and both ends count it.
+    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
+        return registerSentCount(*advertiserNode) >= baselineCount + 2;
+    });
+    LOGOS_ASSERT_EQ(registerSentCount(*advertiserNode), baselineCount + 2);
 
     // advertiserNode stops advertising; registrars still hold the ad until E.
     LOGOS_ASSERT_TRUE(advertiserNode->discoStopAdvertising(serviceId).success);
@@ -344,6 +405,14 @@ LOGOS_TEST(disco_advertised_ad_drops_out_of_lookups_after_e) {
     LOGOS_ASSERT_TRUE(res.value.empty());
     // A registrar keeps the ad for E after its admission.
     LOGOS_ASSERT_TRUE(std::chrono::steady_clock::now() >= advertiseTime + std::chrono::seconds(2));
+
+    // A renewal by advertiserNode would put the ad back in its own registrar at about 2E.
+    pollUntil(advertiseTime + std::chrono::seconds(5), [&] {
+        res = discovererNode->discoLookup(serviceId, "", 5000);
+        LOGOS_ASSERT_TRUE(res.success);
+        return !res.value.empty();
+    });
+    LOGOS_ASSERT_TRUE(res.value.empty());
 
     LOGOS_ASSERT_TRUE(discovererNode->stop().success);
     LOGOS_ASSERT_TRUE(advertiserNode->stop().success);
@@ -381,10 +450,11 @@ LOGOS_TEST(disco_advertiser_registers_with_k_register_registrars_per_bucket) {
     LOGOS_ASSERT_TRUE(advertiserNode.connectPeer(registrarPeerId, registrarAddrs, 5000).success);
 
     std::string serviceId = "spread-service";
-    // Every node in this process counts into the one registrar-side counter.
     int64_t baselineCount = confirmedCount(advertiserNode);
 
     LOGOS_ASSERT_TRUE(advertiserNode.discoStartAdvertising(serviceId, "", "").success);
+    // Two registration tasks per bucket, so the third registrar in each bucket gets no REGISTER.
+    LOGOS_ASSERT_EQ(pendingActionsCount(advertiserNode), 4);
 
     // Two registrars from each of the 2 buckets, plus the advertiser's own registration.
     pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(5), [&] {
@@ -392,14 +462,34 @@ LOGOS_TEST(disco_advertiser_registers_with_k_register_registrars_per_bucket) {
     });
     LOGOS_ASSERT_EQ(confirmedCount(advertiserNode), baselineCount + 5);
 
-    // The third registrar in each bucket gets no REGISTER.
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return confirmedCount(advertiserNode) > baselineCount + 5;
-    });
-    LOGOS_ASSERT_EQ(confirmedCount(advertiserNode), baselineCount + 5);
-
     LOGOS_ASSERT_TRUE(advertiserNode.stop().success);
     for (auto& node : registrarNodes) LOGOS_ASSERT_TRUE(node->stop().success);
+}
+
+LOGOS_TEST(disco_register_interest_sends_no_get_ads_until_lookup) {
+    Libp2pModuleImpl registrarNode(discoOptions());
+    LOGOS_ASSERT_TRUE(registrarNode.start().success);
+    LOGOS_ASSERT_TRUE(registrarNode.discoStart().success);
+    auto [registrarPeerId, registrarAddrs] = getPeerInfoPair(registrarNode);
+
+    Libp2pModuleOptions discovererOpts = discoOptions();
+    discovererOpts.serviceDiscoveryLookupBucketWaitMs = 100;
+    auto discovererNode = startDiscoPeer(registrarPeerId, registrarAddrs, discovererOpts);
+
+    std::string serviceId = "discovered-service";
+
+    int64_t baselineCount = getAdsSentCount(*discovererNode);
+    LOGOS_ASSERT_EQ(discovererNode->discoRegisterInterest(serviceId).value, true);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(2000));
+    LOGOS_ASSERT_EQ(getAdsSentCount(*discovererNode), baselineCount);
+
+    LOGOS_ASSERT_TRUE(discovererNode->discoLookup(serviceId, "", 5000).success);
+    // discovererNode and registrarNode both add the one GET_ADS to the shared counter.
+    LOGOS_ASSERT_EQ(getAdsSentCount(*discovererNode), baselineCount + 2);
+
+    LOGOS_ASSERT_TRUE(discovererNode->stop().success);
+    LOGOS_ASSERT_TRUE(registrarNode.stop().success);
 }
 
 LOGOS_TEST(disco_start_advertising_succeeds_when_service_already_advertised) {
