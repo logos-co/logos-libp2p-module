@@ -276,9 +276,8 @@ static double openStreams(Libp2pModuleImpl& node) {
 
 // The gauge is process-wide, and gossipsub opens its streams after connectPeer returns.
 static void awaitOpenStreamsAtMost(Libp2pModuleImpl& node, double limit) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (openStreams(node) > limit && std::chrono::steady_clock::now() < deadline)
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(5),
+              [&] { return openStreams(node) <= limit; });
     LOGOS_ASSERT_TRUE(openStreams(node) <= limit);
 }
 

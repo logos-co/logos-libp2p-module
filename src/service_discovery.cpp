@@ -57,11 +57,14 @@ StdLogosResult Libp2pModuleImpl::discoStopAdvertising(const std::string& service
     });
 }
 
+/// Returns false when an interest in `serviceId` is already registered.
 StdLogosResult Libp2pModuleImpl::discoRegisterInterest(const std::string& serviceId) {
-    return callSync("Failed to register interest", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_service_disco_register_interest(ctx, nimffi_str(serviceId.c_str()),
-                                                          &Libp2pModuleImpl::cbBool, p);
-    });
+    return callSyncWith("Failed to register interest",
+        [&](LibP2PCtx* ctx, SyncPromise* p) {
+            return libp2p_ctx_service_disco_register_interest(ctx, nimffi_str(serviceId.c_str()),
+                                                              &Libp2pModuleImpl::cbBool, p);
+        },
+        [](const SyncResult& r) { return jsonResult(r, false); });
 }
 
 StdLogosResult Libp2pModuleImpl::discoUnregisterInterest(const std::string& serviceId) {
