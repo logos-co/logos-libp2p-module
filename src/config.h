@@ -44,9 +44,18 @@ struct Libp2pModuleOptions {
     bool mountKad = true;
     bool mountServiceDiscovery = false;
 
-    // Service discovery lookup tunables; 0 keeps the core default, and each needs mountServiceDiscovery.
+    // Service discovery tunables; a non-default value needs mountServiceDiscovery,
+    // and a number at 0 keeps the core default.
+    ServiceDiscoveryMode serviceDiscoveryMode = SERVICE_DISCOVERY_MODE_SERVER;
+    int64_t serviceDiscoveryKRegister = 0;
+    int64_t serviceDiscoveryKLookup = 0;
     int64_t serviceDiscoveryFLookup = 0;
     int64_t serviceDiscoveryLookupBucketWaitMs = 0;
+    int64_t serviceDiscoveryFReturn = 0;
+    int64_t serviceDiscoveryBucketsCount = 0;
+    int64_t serviceDiscoveryAdvertExpiryMs = 0;
+    int64_t serviceDiscoveryRegistrationWindowMs = 0;
+    int64_t serviceDiscoveryAdvertCacheCap = 0;
 
     // Bounds on the per-topic backlog gossipsubNextMessage() drains; either at
     // 0 disables it. Keep the byte bound above gossipsubMaxMessageSize, since a
@@ -108,6 +117,20 @@ inline int64_t parseTransport(const nlohmann::json& j, int64_t fallback) {
     if (t == "tcp") return TRANSPORT_TCP;
     if (t == "quic" || t == "quic-v1") return TRANSPORT_QUIC;
     return fallback;
+}
+
+inline ServiceDiscoveryMode parseServiceDiscoveryMode(const nlohmann::json& j,
+                                                      ServiceDiscoveryMode fallback) {
+    auto it = j.find("serviceDiscoveryMode");
+    if (it == j.end()) {
+        return fallback;
+    }
+    if (it->is_string()) {
+        const std::string mode = it->get<std::string>();
+        if (mode == "server") return SERVICE_DISCOVERY_MODE_SERVER;
+        if (mode == "client") return SERVICE_DISCOVERY_MODE_CLIENT;
+    }
+    throw std::invalid_argument("serviceDiscoveryMode must be \"server\" or \"client\"");
 }
 
 /// is_number_unsigned() rejects negatives and floats in one check; a negative
@@ -215,10 +238,25 @@ inline void apply(const nlohmann::json& j, Libp2pModuleOptions& o) {
     o.mountGossipsub = j.value("mountGossipsub", o.mountGossipsub);
     o.mountKad = j.value("mountKad", o.mountKad);
     o.mountServiceDiscovery = j.value("mountServiceDiscovery", o.mountServiceDiscovery);
+    o.serviceDiscoveryMode = parseServiceDiscoveryMode(j, o.serviceDiscoveryMode);
+    o.serviceDiscoveryKRegister =
+        parseNonNegative(j, "serviceDiscoveryKRegister", o.serviceDiscoveryKRegister);
+    o.serviceDiscoveryKLookup =
+        parseNonNegative(j, "serviceDiscoveryKLookup", o.serviceDiscoveryKLookup);
     o.serviceDiscoveryFLookup =
         parseNonNegative(j, "serviceDiscoveryFLookup", o.serviceDiscoveryFLookup);
     o.serviceDiscoveryLookupBucketWaitMs = parseNonNegative(
         j, "serviceDiscoveryLookupBucketWaitMs", o.serviceDiscoveryLookupBucketWaitMs);
+    o.serviceDiscoveryFReturn =
+        parseNonNegative(j, "serviceDiscoveryFReturn", o.serviceDiscoveryFReturn);
+    o.serviceDiscoveryBucketsCount =
+        parseNonNegative(j, "serviceDiscoveryBucketsCount", o.serviceDiscoveryBucketsCount);
+    o.serviceDiscoveryAdvertExpiryMs =
+        parseNonNegative(j, "serviceDiscoveryAdvertExpiryMs", o.serviceDiscoveryAdvertExpiryMs);
+    o.serviceDiscoveryRegistrationWindowMs = parseNonNegative(
+        j, "serviceDiscoveryRegistrationWindowMs", o.serviceDiscoveryRegistrationWindowMs);
+    o.serviceDiscoveryAdvertCacheCap =
+        parseNonNegative(j, "serviceDiscoveryAdvertCacheCap", o.serviceDiscoveryAdvertCacheCap);
     o.gossipsubQueueMaxMessages =
         parseNonNegative(j, "gossipsubQueueMaxMessages", o.gossipsubQueueMaxMessages);
     o.gossipsubQueueMaxBytes =
