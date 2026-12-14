@@ -32,6 +32,11 @@ static int64_t pendingActionsCount(Libp2pModuleImpl& node) {
     return metricCount(node, "cd_advertiser_pending_actions", "", "");
 }
 
+// The gauge counts the Kad DHT instances serving inbound queries and carries no label.
+static int64_t serverModeCount(Libp2pModuleImpl& node) {
+    return metricCount(node, "kad_server_mode", "", "");
+}
+
 // TODO: iftech/nim-libp2p#3670
 static int64_t registerSentCount(Libp2pModuleImpl& node) {
     return metricCount(node, "cd_messages_sent_total", "type", "ok(register)");
@@ -555,29 +560,103 @@ LOGOS_TEST(disco_unregister_interest_succeeds_without_registered_interest) {
     LOGOS_ASSERT_TRUE(node.stop().success);
 }
 
-LOGOS_TEST(disco_random_lookup) {
-    Libp2pModuleImpl nodeA(discoOptions());
-    Libp2pModuleImpl nodeB(discoOptions());
+LOGOS_TEST(disco_calls_after_stop_succeed) {
+    // TODO: iftech/nim-libp2p#3675
+    Libp2pModuleImpl registrarNode(discoOptions());
+    LOGOS_ASSERT_TRUE(registrarNode.start().success);
+    LOGOS_ASSERT_TRUE(registrarNode.discoStart().success);
+    auto [registrarPeerId, registrarAddrs] = getPeerInfoPair(registrarNode);
 
-    LOGOS_ASSERT_TRUE(nodeA.start().success);
-    LOGOS_ASSERT_TRUE(nodeB.start().success);
+    auto advertiserNode = startDiscoPeer(registrarPeerId, registrarAddrs);
+    auto [advertiserPeerId, advertiserAddrs] = getPeerInfoPair(*advertiserNode);
 
-    LOGOS_ASSERT_TRUE(nodeA.discoStart().success);
-    LOGOS_ASSERT_TRUE(nodeB.discoStart().success);
+    std::string serviceId = "paused-service";
 
-    auto [peerIdA, addrsA] = getPeerInfoPair(nodeA);
-    LOGOS_ASSERT_TRUE(nodeB.connectPeer(peerIdA, addrsA, 500).success);
+    auto xpr = advertiserNode->createXpr(advertiserAddrs, {{serviceId, {}}}, 0);
+    LOGOS_ASSERT_TRUE(xpr.success);
+    std::string advertisement = xpr.value.get<std::string>();
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    LOGOS_ASSERT_TRUE(advertiserNode->discoStartAdvertising(serviceId, advertisement).success);
+    LOGOS_ASSERT_TRUE(advertiserNode->discoRegisterInterest(serviceId).success);
 
-    auto res = nodeA.discoRandomLookup();
+    LOGOS_ASSERT_TRUE(advertiserNode->discoStop().success);
+    LOGOS_ASSERT_TRUE(advertiserNode->discoStop().success);
+
+    LOGOS_ASSERT_TRUE(advertiserNode->discoUnregisterInterest(serviceId).success);
+    LOGOS_ASSERT_EQ(advertiserNode->discoRegisterInterest(serviceId).value, true);
+
+    int64_t getAdsBaselineCount = getAdsSentCount(*advertiserNode);
+    auto res = advertiserNode->discoLookup(serviceId, "", 5000);
     LOGOS_ASSERT_TRUE(res.success);
+    LOGOS_ASSERT_FALSE(res.value.empty());
+    LOGOS_ASSERT_EQ(res.value[0].get<std::string>(), advertisement);
+    // advertiserNode and registrarNode both add the one GET_ADS to the shared counter.
+    LOGOS_ASSERT_EQ(getAdsSentCount(*advertiserNode), getAdsBaselineCount + 2);
+    LOGOS_ASSERT_TRUE(advertiserNode->discoRandomLookup().success);
 
-    LOGOS_ASSERT_TRUE(nodeA.discoStop().success);
-    LOGOS_ASSERT_TRUE(nodeB.discoStop().success);
+    LOGOS_ASSERT_TRUE(advertiserNode->discoStartAdvertising("other-service", "", "").success);
+    LOGOS_ASSERT_TRUE(advertiserNode->discoStopAdvertising(serviceId).success);
 
+    int64_t serverModeBaselineCount = serverModeCount(*advertiserNode);
+    LOGOS_ASSERT_TRUE(advertiserNode->discoStart().success);
+    LOGOS_ASSERT_EQ(serverModeCount(*advertiserNode), serverModeBaselineCount + 1);
+
+    LOGOS_ASSERT_TRUE(advertiserNode->stop().success);
+    LOGOS_ASSERT_TRUE(registrarNode.stop().success);
+}
+
+LOGOS_TEST(disco_calls_fail_when_service_discovery_not_mounted) {
+    Libp2pModuleImpl node(Libp2pModuleOptions{ .mountServiceDiscovery = false });
+    LOGOS_ASSERT_TRUE(node.start().success);
+
+    std::string serviceId = "not-mounted-service";
+    std::string notMountedError = "service discovery not mounted";
+
+    LOGOS_ASSERT_TRUE(node.discoStart().error.find(notMountedError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.discoStop().error.find(notMountedError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.discoStartAdvertising(serviceId, "", "").error.find(notMountedError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.discoStopAdvertising(serviceId).error.find(notMountedError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.discoRegisterInterest(serviceId).error.find(notMountedError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.discoUnregisterInterest(serviceId).error.find(notMountedError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.discoLookup(serviceId).error.find(notMountedError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.discoRandomLookup().error.find(notMountedError) != std::string::npos);
+
+    LOGOS_ASSERT_TRUE(node.stop().success);
+}
+
+LOGOS_TEST(disco_random_lookup_returns_unsigned_records) {
+    Libp2pModuleImpl nodeA(discoOptions());
+    LOGOS_ASSERT_TRUE(nodeA.start().success);
+    auto [peerIdA, addrsA] = getPeerInfoPair(nodeA);
+
+    auto nodeB = startDiscoPeer(peerIdA, addrsA);
+    auto [peerIdB, addrsB] = getPeerInfoPair(*nodeB);
+
+    std::string serviceId = "random-service";
+
+    auto xpr = nodeB->createXpr(addrsB, {{serviceId, {}}}, 0);
+    LOGOS_ASSERT_TRUE(xpr.success);
+    std::string advertisement = xpr.value.get<std::string>();
+
+    // The module publishes no node's own XPR, so a walk finds only advertised XPRs.
+    LOGOS_ASSERT_TRUE(nodeB->discoStartAdvertising(serviceId, advertisement).success);
+
+    StdLogosResult res;
+    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(5), [&] {
+        res = nodeA.discoRandomLookup();
+        LOGOS_ASSERT_TRUE(res.success);
+        return !res.value.empty();
+    });
+
+    LOGOS_ASSERT_EQ(res.value.size(), size_t(1));
+    LOGOS_ASSERT_EQ(res.value[0], nodeA.decodeXpr(advertisement).value);
+
+    LOGOS_ASSERT_TRUE(nodeB->stop().success);
     LOGOS_ASSERT_TRUE(nodeA.stop().success);
-    LOGOS_ASSERT_TRUE(nodeB.stop().success);
 }
 
 LOGOS_TEST(create_xpr) {
