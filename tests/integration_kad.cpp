@@ -135,13 +135,12 @@ LOGOS_TEST(kad_random_records) {
 
     // nodeB stores the advertised record on nodeA shortly after advertising, so poll for it.
     StdLogosResult res;
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(5), [&] {
+    pollUntil([&] {
         res = nodeA.kadGetRandomRecords();
         LOGOS_ASSERT_TRUE(res.success);
         return !res.value.empty();
-    });
+    }, 5000);
 
-    LOGOS_ASSERT_FALSE(res.value.empty());
     LOGOS_ASSERT_TRUE(res.value[0]["peerId"].get<std::string>() == peerIdB);
 
     LOGOS_ASSERT_TRUE(nodeA.stop().success);

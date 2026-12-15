@@ -14,13 +14,12 @@ LOGOS_TEST(integration_bootstrap_auto_connect) {
     LOGOS_ASSERT_TRUE(nodeB.start().success);
 
     StdLogosResult peersRes;
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(5), [&] {
+    pollUntil([&] {
         peersRes = nodeB.connectedPeers(PEER_DIRECTION_OUTBOUND);
         return !peersRes.success || !peersRes.value.empty();
-    });
+    }, 5000);
     LOGOS_ASSERT_TRUE(peersRes.success);
     auto peers = peersRes.value;
-    LOGOS_ASSERT_FALSE(peers.empty());
     LOGOS_ASSERT_TRUE(peers[0].get<std::string>() == peerIdA);
 
     LOGOS_ASSERT_TRUE(nodeA.stop().success);

@@ -4,16 +4,24 @@
 #include <cstdint>
 #include <logos_test.h>
 #include <plugin.h>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
-// Returns at the deadline without failing, so the caller asserts the outcome.
+// The default arguments take the caller's file and line, so a timeout points at the test.
 template <typename Condition>
-void pollUntil(std::chrono::steady_clock::time_point deadline, Condition done) {
-    while (!done() && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+void pollUntil(Condition done, int timeoutMs, int intervalMs = 50,
+               const char* file = __builtin_FILE(), int line = __builtin_LINE()) {
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (!done()) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            std::ostringstream oss;
+            oss << "pollUntil timed out  (" << file << ":" << line << ")";
+            throw LogosTestFailure(oss.str());
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(intervalMs));
     }
 }
 

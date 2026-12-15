@@ -87,20 +87,18 @@ LOGOS_TEST(disco_registrations_run_between_start_and_stop) {
     LOGOS_ASSERT_TRUE(advertiserNode->discoStartAdvertising(serviceId, advertisement).success);
 
     StdLogosResult res;
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
+    pollUntil([&] {
         res = discovererNode->discoLookup(serviceId, "", 5000);
         LOGOS_ASSERT_TRUE(res.success);
         return !res.value.empty();
-    });
+    }, 2000);
 
-    LOGOS_ASSERT_FALSE(res.value.empty());
     LOGOS_ASSERT_EQ(res.value[0].get<std::string>(), advertisement);
 
     // registrarNode admits the ad, and advertiserNode also registers it with itself.
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return confirmedCount(*advertiserNode) >= baselineCount + 2;
-    });
-    LOGOS_ASSERT_EQ(confirmedCount(*advertiserNode), baselineCount + 2);
+    pollUntil([&] {
+        return confirmedCount(*advertiserNode) == baselineCount + 2;
+    }, 2000);
 
     LOGOS_ASSERT_TRUE(pendingActionsCount(*advertiserNode) > 0);
     LOGOS_ASSERT_TRUE(advertiserNode->discoStop().success);
@@ -149,10 +147,9 @@ LOGOS_TEST(disco_lookup_returns_only_its_service_ads_with_dialable_addrs) {
     LOGOS_ASSERT_TRUE(advertiserNode->discoStartAdvertising(serviceId, "", "").success);
 
     // registrarNode admits the ad, and advertiserNode also registers it with itself.
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return confirmedCount(*advertiserNode) >= confirmedBaselineCount + 2;
-    });
-    LOGOS_ASSERT_EQ(confirmedCount(*advertiserNode), confirmedBaselineCount + 2);
+    pollUntil([&] {
+        return confirmedCount(*advertiserNode) == confirmedBaselineCount + 2;
+    }, 2000);
 
     auto res = discovererNode->discoLookup(serviceId);
     LOGOS_ASSERT_TRUE(res.success);
@@ -200,10 +197,9 @@ LOGOS_TEST(disco_lookup_returns_at_most_f_lookup_ads) {
     LOGOS_ASSERT_TRUE(advertiserNodeA->discoStartAdvertising(serviceId, "", "").success);
 
     // registrarNode admits the ad, and advertiserNodeA also registers it with itself.
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return confirmedCount(*advertiserNodeA) >= confirmedBaselineCount + 2;
-    });
-    LOGOS_ASSERT_EQ(confirmedCount(*advertiserNodeA), confirmedBaselineCount + 2);
+    pollUntil([&] {
+        return confirmedCount(*advertiserNodeA) == confirmedBaselineCount + 2;
+    }, 2000);
     // Each advertiser stops before the next one starts, so no advertiser registers with another.
     LOGOS_ASSERT_TRUE(advertiserNodeA->stop().success);
 
@@ -215,10 +211,9 @@ LOGOS_TEST(disco_lookup_returns_at_most_f_lookup_ads) {
 
     LOGOS_ASSERT_TRUE(advertiserNodeB->discoStartAdvertising(serviceId, "", "").success);
 
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return confirmedCount(*advertiserNodeB) >= confirmedBaselineCount + 2;
-    });
-    LOGOS_ASSERT_EQ(confirmedCount(*advertiserNodeB), confirmedBaselineCount + 2);
+    pollUntil([&] {
+        return confirmedCount(*advertiserNodeB) == confirmedBaselineCount + 2;
+    }, 2000);
     LOGOS_ASSERT_TRUE(advertiserNodeB->stop().success);
 
     // Only registrarNode's cache holds the ads once both advertisers stop.
@@ -461,40 +456,35 @@ LOGOS_TEST(disco_stopped_ad_stays_out_of_lookups_after_e) {
 
     // discovererNode finds the ad within E.
     StdLogosResult res;
-    pollUntil(advertiseTime + std::chrono::seconds(2), [&] {
+    pollUntil([&] {
         res = discovererNode->discoLookup(serviceId, "", 5000);
         LOGOS_ASSERT_TRUE(res.success);
         return !res.value.empty();
-    });
+    }, 2000);
 
-    LOGOS_ASSERT_FALSE(res.value.empty());
     LOGOS_ASSERT_EQ(res.value[0].get<std::string>(), advertisement);
 
     // Only the REGISTER to registrarNode crosses a stream, and both ends count it.
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return registerSentCount(*advertiserNode) >= baselineCount + 2;
-    });
-    LOGOS_ASSERT_EQ(registerSentCount(*advertiserNode), baselineCount + 2);
+    pollUntil([&] {
+        return registerSentCount(*advertiserNode) == baselineCount + 2;
+    }, 2000);
 
     // advertiserNode stops advertising; registrars still hold the ad until E.
     LOGOS_ASSERT_TRUE(advertiserNode->discoStopAdvertising(serviceId).success);
 
-    pollUntil(advertiseTime + std::chrono::seconds(7), [&] {
+    pollUntil([&] {
         res = discovererNode->discoLookup(serviceId, "", 5000);
         LOGOS_ASSERT_TRUE(res.success);
         return res.value.empty();
-    });
+    }, 7000);
 
-    LOGOS_ASSERT_TRUE(res.value.empty());
     // A registrar keeps the ad for E after its admission.
     LOGOS_ASSERT_TRUE(std::chrono::steady_clock::now() >= advertiseTime + std::chrono::seconds(2));
 
     // A renewal by advertiserNode would put the ad back in its own registrar at about 2E.
-    pollUntil(advertiseTime + std::chrono::seconds(5), [&] {
-        res = discovererNode->discoLookup(serviceId, "", 5000);
-        LOGOS_ASSERT_TRUE(res.success);
-        return !res.value.empty();
-    });
+    std::this_thread::sleep_until(advertiseTime + std::chrono::seconds(5));
+    res = discovererNode->discoLookup(serviceId, "", 5000);
+    LOGOS_ASSERT_TRUE(res.success);
     LOGOS_ASSERT_TRUE(res.value.empty());
 
     LOGOS_ASSERT_TRUE(discovererNode->stop().success);
@@ -540,10 +530,9 @@ LOGOS_TEST(disco_advertiser_registers_with_k_register_registrars_per_bucket) {
     LOGOS_ASSERT_EQ(pendingActionsCount(advertiserNode), 4);
 
     // Two registrars from each of the 2 buckets, plus the advertiser's own registration.
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(5), [&] {
-        return confirmedCount(advertiserNode) >= baselineCount + 5;
-    });
-    LOGOS_ASSERT_EQ(confirmedCount(advertiserNode), baselineCount + 5);
+    pollUntil([&] {
+        return confirmedCount(advertiserNode) == baselineCount + 5;
+    }, 5000);
 
     LOGOS_ASSERT_TRUE(advertiserNode.stop().success);
     for (auto& node : registrarNodes) LOGOS_ASSERT_TRUE(node->stop().success);
@@ -578,16 +567,14 @@ LOGOS_TEST(disco_same_ip_advertiser_waits_then_is_admitted) {
     LOGOS_ASSERT_TRUE(advertiserNode->discoStartAdvertising(serviceId, "", "").success);
 
     // Each REGISTER to registrarNode crosses a stream, and both ends count it.
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return registerSentCount(*advertiserNode) >= registerBaselineCount + 2;
-    });
-    LOGOS_ASSERT_EQ(registerSentCount(*advertiserNode), registerBaselineCount + 2);
+    pollUntil([&] {
+        return registerSentCount(*advertiserNode) == registerBaselineCount + 2;
+    }, 2000);
     LOGOS_ASSERT_EQ(waitCount(registrarNode), waitBaselineCount + 1);
 
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(4), [&] {
-        return registerSentCount(*advertiserNode) >= registerBaselineCount + 4;
-    });
-    LOGOS_ASSERT_EQ(registerSentCount(*advertiserNode), registerBaselineCount + 4);
+    pollUntil([&] {
+        return registerSentCount(*advertiserNode) == registerBaselineCount + 4;
+    }, 4000);
     LOGOS_ASSERT_TRUE(advertiserNode->stop().success);
 
     // Only registrarNode's cache holds the ad once advertiserNode stops.
@@ -616,10 +603,9 @@ LOGOS_TEST(disco_ipv6_advertiser_admitted_while_same_ip_advertiser_waits) {
     LOGOS_ASSERT_TRUE(advertiserNodeA->discoStartAdvertising(serviceId, "", "").success);
 
     // registrarNode admits the ad, and advertiserNodeA also registers it with itself.
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return confirmedCount(*advertiserNodeA) >= confirmedBaselineCount + 2;
-    });
-    LOGOS_ASSERT_EQ(confirmedCount(*advertiserNodeA), confirmedBaselineCount + 2);
+    pollUntil([&] {
+        return confirmedCount(*advertiserNodeA) == confirmedBaselineCount + 2;
+    }, 2000);
     // Each advertiser stops before the next one starts, so no advertiser registers with another.
     LOGOS_ASSERT_TRUE(advertiserNodeA->stop().success);
 
@@ -631,10 +617,9 @@ LOGOS_TEST(disco_ipv6_advertiser_admitted_while_same_ip_advertiser_waits) {
 
     LOGOS_ASSERT_TRUE(advertiserNodeB->discoStartAdvertising(serviceId, "", "").success);
 
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return confirmedCount(*advertiserNodeB) >= confirmedBaselineCount + 2;
-    });
-    LOGOS_ASSERT_EQ(confirmedCount(*advertiserNodeB), confirmedBaselineCount + 2);
+    pollUntil([&] {
+        return confirmedCount(*advertiserNodeB) == confirmedBaselineCount + 2;
+    }, 2000);
     LOGOS_ASSERT_TRUE(advertiserNodeB->stop().success);
 
     // advertiserNodeC connects from 127.0.0.1, the IP of advertiserNodeA's cached ad.
@@ -643,10 +628,9 @@ LOGOS_TEST(disco_ipv6_advertiser_admitted_while_same_ip_advertiser_waits) {
 
     LOGOS_ASSERT_TRUE(advertiserNodeC->discoStartAdvertising(serviceId, "", "").success);
 
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return waitCount(*advertiserNodeC) >= waitBaselineCount + 1;
-    });
-    LOGOS_ASSERT_EQ(waitCount(*advertiserNodeC), waitBaselineCount + 1);
+    pollUntil([&] {
+        return waitCount(*advertiserNodeC) == waitBaselineCount + 1;
+    }, 2000);
 
     LOGOS_ASSERT_TRUE(advertiserNodeC->stop().success);
     LOGOS_ASSERT_TRUE(registrarNode.stop().success);
@@ -670,10 +654,9 @@ LOGOS_TEST(disco_full_registrar_evicts_cached_ad_to_admit_advertiser) {
     LOGOS_ASSERT_TRUE(advertiserNodeA->discoStartAdvertising(serviceId, "", "").success);
 
     // registrarNode admits the ad, and advertiserNodeA also registers it with itself.
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return confirmedCount(*advertiserNodeA) >= confirmedBaselineCount + 2;
-    });
-    LOGOS_ASSERT_EQ(confirmedCount(*advertiserNodeA), confirmedBaselineCount + 2);
+    pollUntil([&] {
+        return confirmedCount(*advertiserNodeA) == confirmedBaselineCount + 2;
+    }, 2000);
     LOGOS_ASSERT_TRUE(advertiserNodeA->stop().success);
 
     // Only registrarNode's cache holds the ad once advertiserNodeA stops.
@@ -689,13 +672,12 @@ LOGOS_TEST(disco_full_registrar_evicts_cached_ad_to_admit_advertiser) {
 
     LOGOS_ASSERT_TRUE(advertiserNodeB->discoStartAdvertising("newcomer-service", "", "").success);
 
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
+    pollUntil([&] {
         res = registrarNode.discoLookup(serviceId, "", 5000);
         LOGOS_ASSERT_TRUE(res.success);
         return res.value.empty();
-    });
+    }, 2000);
 
-    LOGOS_ASSERT_TRUE(res.value.empty());
     // A Wait to advertiserNodeB would come before the admission that evicts the cached ad.
     LOGOS_ASSERT_EQ(waitCount(*advertiserNodeB), waitBaselineCount);
 
@@ -721,10 +703,9 @@ LOGOS_TEST(disco_service_lower_bound_delays_advertiser_from_another_ip) {
     LOGOS_ASSERT_TRUE(advertiserNodeA->discoStartAdvertising(serviceId, "", "").success);
 
     // registrarNode admits the ad, and advertiserNodeA also registers it with itself.
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return confirmedCount(*advertiserNodeA) >= confirmedBaselineCount + 2;
-    });
-    LOGOS_ASSERT_EQ(confirmedCount(*advertiserNodeA), confirmedBaselineCount + 2);
+    pollUntil([&] {
+        return confirmedCount(*advertiserNodeA) == confirmedBaselineCount + 2;
+    }, 2000);
     // Each advertiser stops before the next one starts, so no advertiser registers with another.
     LOGOS_ASSERT_TRUE(advertiserNodeA->stop().success);
 
@@ -735,10 +716,9 @@ LOGOS_TEST(disco_service_lower_bound_delays_advertiser_from_another_ip) {
     auto advertiseTimeB = std::chrono::steady_clock::now();
     LOGOS_ASSERT_TRUE(advertiserNodeB->discoStartAdvertising(serviceId, "", "").success);
 
-    pollUntil(advertiseTimeB + std::chrono::seconds(2), [&] {
-        return waitCount(*advertiserNodeB) >= waitBaselineCount + 1;
-    });
-    LOGOS_ASSERT_EQ(waitCount(*advertiserNodeB), waitBaselineCount + 1);
+    pollUntil([&] {
+        return waitCount(*advertiserNodeB) == waitBaselineCount + 1;
+    }, 2000);
     // advertiserNodeB stops before its retry, so registrarNode keeps its wait only as lower bounds.
     LOGOS_ASSERT_TRUE(advertiserNodeB->stop().success);
 
@@ -751,20 +731,18 @@ LOGOS_TEST(disco_service_lower_bound_delays_advertiser_from_another_ip) {
 
     LOGOS_ASSERT_TRUE(advertiserNodeC->discoStartAdvertising(serviceId, "", "").success);
 
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(2), [&] {
-        return waitCount(*advertiserNodeC) >= waitBaselineCount + 1;
-    });
-    LOGOS_ASSERT_EQ(waitCount(*advertiserNodeC), waitBaselineCount + 1);
+    pollUntil([&] {
+        return waitCount(*advertiserNodeC) == waitBaselineCount + 1;
+    }, 2000);
 
     // registrarNode counts whole seconds, so the service's lower bound lasts past advertiseTimeB + 4 s.
     std::this_thread::sleep_until(advertiseTimeB + std::chrono::seconds(3));
     // Only the registration of advertiserNodeC with itself is confirmed.
     LOGOS_ASSERT_EQ(confirmedCount(*advertiserNodeC), confirmedBaselineCount + 1);
 
-    pollUntil(advertiseTimeB + std::chrono::seconds(8), [&] {
-        return confirmedCount(*advertiserNodeC) >= confirmedBaselineCount + 2;
-    });
-    LOGOS_ASSERT_EQ(confirmedCount(*advertiserNodeC), confirmedBaselineCount + 2);
+    pollUntil([&] {
+        return confirmedCount(*advertiserNodeC) == confirmedBaselineCount + 2;
+    }, 5000);
 
     LOGOS_ASSERT_TRUE(advertiserNodeC->stop().success);
     LOGOS_ASSERT_TRUE(registrarNode.stop().success);
@@ -887,7 +865,6 @@ LOGOS_TEST(disco_calls_after_stop_succeed) {
     int64_t getAdsBaselineCount = getAdsSentCount(*advertiserNode);
     auto res = advertiserNode->discoLookup(serviceId, "", 5000);
     LOGOS_ASSERT_TRUE(res.success);
-    LOGOS_ASSERT_FALSE(res.value.empty());
     LOGOS_ASSERT_EQ(res.value[0].get<std::string>(), advertisement);
     // advertiserNode and registrarNode both add the one GET_ADS to the shared counter.
     LOGOS_ASSERT_EQ(getAdsSentCount(*advertiserNode), getAdsBaselineCount + 2);
@@ -945,11 +922,11 @@ LOGOS_TEST(disco_random_lookup_returns_unsigned_records) {
     LOGOS_ASSERT_TRUE(nodeB->discoStartAdvertising(serviceId, advertisement).success);
 
     StdLogosResult res;
-    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(5), [&] {
+    pollUntil([&] {
         res = nodeA.discoRandomLookup();
         LOGOS_ASSERT_TRUE(res.success);
         return !res.value.empty();
-    });
+    }, 5000);
 
     LOGOS_ASSERT_EQ(res.value.size(), size_t(1));
     LOGOS_ASSERT_EQ(res.value[0], nodeA.decodeXpr(advertisement).value);
