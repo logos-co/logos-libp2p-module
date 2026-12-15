@@ -53,7 +53,8 @@ Code that constructs `Libp2pModuleImpl` directly (tutorials, tests) passes
 ## GossipSub payloads
 
 GossipSub payloads are bytes. `gossipsubPublish(topic, data)` takes `data` as a
-byte array (`bstr`). `gossipsubNextMessage` returns the payload in the SDK's
+byte array (`bstr`) and returns the number of peers that the message went to.
+`gossipsubNextMessage` returns the payload in the SDK's
 tagged form, `{"_bytes": "<base64url, unpadded>"}`, and the `gossipsubMessage`
 event is `{"topic": "...", "data": {"_bytes": "..."}}`. Decode the tagged form
 with `logos::bytesFromJson` to get the bytes that the sender published.

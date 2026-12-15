@@ -8,9 +8,11 @@ StdLogosResult Libp2pModuleImpl::gossipsubPublish(
     PublishRequest req{};
     req.topic = nimffi_str(topic.c_str());
     req.data = nimffiBytes(data);
-    return callSync("Failed to publish", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_gossipsub_publish(ctx, &req, &Libp2pModuleImpl::cbPublish, p);
-    });
+    return callSyncWith("Failed to publish",
+        [&](LibP2PCtx* ctx, SyncPromise* p) {
+            return libp2p_ctx_gossipsub_publish(ctx, &req, &Libp2pModuleImpl::cbPublish, p);
+        },
+        [](const SyncResult& r) { return jsonResult(r, 0); });
 }
 
 StdLogosResult Libp2pModuleImpl::gossipsubSubscribe(const std::string& topic) {
