@@ -90,10 +90,14 @@ LOGOS_TEST(gossipsub_subscribe_and_publish) {
     std::string topic = "integration-topic";
     LOGOS_ASSERT_TRUE(nodeB.gossipsubSubscribe(topic).success);
     LOGOS_ASSERT_TRUE(nodeA.gossipsubSubscribe(topic).success);
-    std::this_thread::sleep_for(std::chrono::milliseconds(2000));
 
     std::string payload = "Hello from Node A";
-    LOGOS_ASSERT_TRUE(nodeA.gossipsubPublish(topic, toBytes(payload)).success);
+    // A publish that reaches no peer sends nothing.
+    pollUntil([&] {
+        auto res = nodeA.gossipsubPublish(topic, toBytes(payload));
+        LOGOS_ASSERT_TRUE(res.success);
+        return res.value == 1;
+    }, 2000);
 
     auto res = nodeB.gossipsubNextMessage(topic, 1000);
     LOGOS_ASSERT_TRUE(res.success);
@@ -122,9 +126,13 @@ LOGOS_TEST(gossipsub_multiple_subscribers) {
         LOGOS_ASSERT_TRUE(subscribers.back()->gossipsubSubscribe(topic).success);
     }
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(2000));
     std::string payload = "Broadcast message";
-    LOGOS_ASSERT_TRUE(nodeA.gossipsubPublish(topic, toBytes(payload)).success);
+    // A publish that reaches no peer sends nothing.
+    pollUntil([&] {
+        auto res = nodeA.gossipsubPublish(topic, toBytes(payload));
+        LOGOS_ASSERT_TRUE(res.success);
+        return res.value == NUM_SUBS;
+    }, 2000);
 
     for (auto& sub : subscribers) {
         auto res = sub->gossipsubNextMessage(topic, 1000);
@@ -277,13 +285,17 @@ LOGOS_TEST(gossipsub_binary_payload) {
     std::string topic = "binary-topic";
     LOGOS_ASSERT_TRUE(nodeB.gossipsubSubscribe(topic).success);
     LOGOS_ASSERT_TRUE(nodeA.gossipsubSubscribe(topic).success);
-    std::this_thread::sleep_for(std::chrono::milliseconds(2000));
 
     std::vector<uint8_t> payload(256);
     for (size_t i = 0; i < payload.size(); ++i) payload[i] = static_cast<uint8_t>(i);
     const std::string expected(payload.begin(), payload.end());
 
-    LOGOS_ASSERT_TRUE(nodeA.gossipsubPublish(topic, payload).success);
+    // A publish that reaches no peer sends nothing.
+    pollUntil([&] {
+        auto res = nodeA.gossipsubPublish(topic, payload);
+        LOGOS_ASSERT_TRUE(res.success);
+        return res.value == 1;
+    }, 2000);
 
     auto res = nodeB.gossipsubNextMessage(topic, 1000);
     LOGOS_ASSERT_TRUE(res.success);
