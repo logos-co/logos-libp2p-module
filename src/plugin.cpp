@@ -9,8 +9,8 @@
 using json = nlohmann::json;
 
 namespace {
-std::string defaultListenAddr(TransportType transport) {
-    if (transport == TRANSPORT_TYPE_QUIC) {
+std::string defaultListenAddr(int64_t transport) {
+    if (transport == TRANSPORT_QUIC) {
         return "/ip4/127.0.0.1/udp/0/quic-v1";
     }
     return "/ip4/127.0.0.1/tcp/0";
@@ -213,9 +213,11 @@ void Libp2pModuleImpl::applyOptions(const Libp2pModuleOptions& options) {
     m_libp2pConfig.mountKad = options.mountKad;
     m_libp2pConfig.serviceDiscovery.mount = options.mountServiceDiscovery;
     m_libp2pConfig.serviceDiscovery.disableXprPublishing = options.mountServiceDiscovery;
+    m_libp2pConfig.serviceDiscovery.fLookup = options.serviceDiscoveryFLookup;
+    m_libp2pConfig.serviceDiscovery.lookupBucketWaitMs = options.serviceDiscoveryLookupBucketWaitMs;
 
     m_libp2pConfig.muxer = MUXER_TYPE_MPLEX;
-    m_libp2pConfig.transport = options.transport;
+    m_libp2pConfig.transports = options.transport;
 
     m_libp2pConfig.maxConnections = options.maxConnections;
     m_libp2pConfig.maxIn = options.maxInConnections;
@@ -537,11 +539,11 @@ StdLogosResult Libp2pModuleImpl::connectPeer(
     ConnectRequest req{};
     req.peerId = nimffi_str(peerId.c_str());
     req.multiaddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
-    req.timeoutMs = timeoutMs;
+    req.timeoutMs = nimTimeoutFor(timeoutMs);
 
     return callSync("Failed to connect", [&](LibP2PCtx* ctx, SyncPromise* p) {
         return libp2p_ctx_connect(ctx, &req, &Libp2pModuleImpl::cbBool, p);
-    }, awaitTimeoutFor(timeoutMs));
+    }, awaitTimeoutFor(req.timeoutMs));
 }
 
 StdLogosResult Libp2pModuleImpl::disconnectPeer(const std::string& peerId) {
@@ -622,7 +624,7 @@ StdLogosResult Libp2pModuleImpl::dialWithAddrs(
     req.proto = nimffi_str(proto.c_str());
     req.multiaddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
     req.forceDial = forceDial;
-    req.timeoutMs = timeoutMs;
+    req.timeoutMs = nimTimeoutFor(timeoutMs);
 
     return callSyncWith("Failed to dial",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
@@ -632,7 +634,7 @@ StdLogosResult Libp2pModuleImpl::dialWithAddrs(
             if (r.data.is_number()) return {true, r.data, ""};
             return {true, 0, ""};
         },
-        awaitTimeoutFor(timeoutMs));
+        awaitTimeoutFor(req.timeoutMs));
 }
 
 StdLogosResult Libp2pModuleImpl::circuitRelayReserve(

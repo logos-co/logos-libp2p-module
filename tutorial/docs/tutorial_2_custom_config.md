@@ -14,12 +14,14 @@ configuration fields:
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `addrs` | `vector<string>` | `["/ip4/127.0.0.1/tcp/0"]` | Listen addresses |
-| `transport` | `TransportType` | `TRANSPORT_TYPE_TCP` | Transport protocol |
+| `transport` | `int64_t` | `TRANSPORT_TCP` | Transport protocol |
 | `maxConnections` | `int` | `50` | Max total connections |
 | `maxConnsPerPeer` | `int` | `1` | Max connections per peer |
 | `mountGossipsub` | `bool` | `true` | Enable GossipSub |
 | `mountKad` | `bool` | `true` | Enable Kademlia DHT |
 | `mountServiceDiscovery` | `bool` | `false` | Enable service discovery |
+| `serviceDiscoveryFLookup` | `int64_t` | `0` | Ads after which a lookup stops; `0` keeps the core 30 |
+| `serviceDiscoveryLookupBucketWaitMs` | `int64_t` | `0` | Wait on one bucket before the next; `0` keeps the core 1 s |
 
 ## Binding to a fixed port
 
@@ -180,7 +182,7 @@ Experiment with these variations:
 
 ```cpp
 // QUIC transport instead of TCP
-options.transport = TRANSPORT_TYPE_QUIC;
+options.transport = TRANSPORT_QUIC;
 options.addrs = {"/ip4/127.0.0.1/udp/9092/quic-v1"};
 
 // Listen on multiple addresses

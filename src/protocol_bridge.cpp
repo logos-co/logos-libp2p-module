@@ -86,8 +86,7 @@ StdLogosResult Libp2pModuleImpl::protocolRequest(const std::string& argsJson) {
         return {false, {}, std::string("protocolRequest: bad requestB64: ") + e.what()};
     }
 
-    auto d = dialWithAddrs(peerId, multiaddrs, proto, false,
-                           timeoutMs > 0 ? timeoutMs : kDefaultOpTimeoutMs);
+    auto d = dialWithAddrs(peerId, multiaddrs, proto, false, timeoutMs);
     if (!d.success) return {false, {}, "protocolRequest: dial failed: " + d.error};
     const uint64_t streamId = asStreamId(d.value);
     if (streamId == 0) return {false, {}, "protocolRequest: dial returned no stream"};

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <climits>
@@ -174,6 +175,12 @@ inline int awaitTimeoutFor(int64_t opTimeoutMs) {
     return static_cast<int>(opTimeoutMs + kAwaitSlackMs);
 }
 
+// The limit a call carries to Nim, capped so the C++ await (limit + kAwaitSlackMs) outlives it.
+inline int64_t nimTimeoutFor(int64_t timeoutMs) {
+    if (timeoutMs <= 0) return kDefaultOpTimeoutMs;
+    return std::min<int64_t>(timeoutMs, INT_MAX - kAwaitSlackMs);
+}
+
 // Maps a resolved SyncResult's structured payload into a result, substituting an
 // empty default when the callback produced no data (e.g. ok with zero items).
 inline StdLogosResult jsonResult(const SyncResult& r, nlohmann::json emptyDefault) {
@@ -302,6 +309,7 @@ public:
     StdLogosResult discoStopAdvertising(const std::string& serviceId);
     StdLogosResult discoRegisterInterest(const std::string& serviceId);
     StdLogosResult discoUnregisterInterest(const std::string& serviceId);
+    StdLogosResult discoLookup(const std::string& serviceId, const std::string& serviceData, int64_t timeoutMs);
     StdLogosResult discoLookup(const std::string& serviceId, const std::string& serviceData);
     StdLogosResult discoLookup(const std::string& serviceId);
     StdLogosResult discoRandomLookup();

@@ -17,7 +17,7 @@
 struct Libp2pModuleOptions {
     std::vector<std::string> addrs = {};
     std::vector<std::pair<std::string, std::vector<std::string>>> bootstrapNodes = {};
-    TransportType transport = TRANSPORT_TYPE_TCP;
+    int64_t transport = TRANSPORT_TCP;
     bool autonat = false;
     bool autonatV2 = false;
     bool autonatV2Server = false;
@@ -43,6 +43,10 @@ struct Libp2pModuleOptions {
     bool mountGossipsub = true;
     bool mountKad = true;
     bool mountServiceDiscovery = false;
+
+    // Service discovery lookup tunables; 0 keeps the core default, and each needs mountServiceDiscovery.
+    int64_t serviceDiscoveryFLookup = 0;
+    int64_t serviceDiscoveryLookupBucketWaitMs = 0;
 
     // Bounds on the per-topic backlog gossipsubNextMessage() drains; either at
     // 0 disables it. Keep the byte bound above gossipsubMaxMessageSize, since a
@@ -95,14 +99,14 @@ inline std::string readSource() {
     return ss.str();
 }
 
-inline TransportType parseTransport(const nlohmann::json& j, TransportType fallback) {
+inline int64_t parseTransport(const nlohmann::json& j, int64_t fallback) {
     auto it = j.find("transport");
     if (it == j.end() || !it->is_string()) {
         return fallback;
     }
     std::string t = it->get<std::string>();
-    if (t == "tcp") return TRANSPORT_TYPE_TCP;
-    if (t == "quic" || t == "quic-v1") return TRANSPORT_TYPE_QUIC;
+    if (t == "tcp") return TRANSPORT_TCP;
+    if (t == "quic" || t == "quic-v1") return TRANSPORT_QUIC;
     return fallback;
 }
 
@@ -211,6 +215,10 @@ inline void apply(const nlohmann::json& j, Libp2pModuleOptions& o) {
     o.mountGossipsub = j.value("mountGossipsub", o.mountGossipsub);
     o.mountKad = j.value("mountKad", o.mountKad);
     o.mountServiceDiscovery = j.value("mountServiceDiscovery", o.mountServiceDiscovery);
+    o.serviceDiscoveryFLookup =
+        parseNonNegative(j, "serviceDiscoveryFLookup", o.serviceDiscoveryFLookup);
+    o.serviceDiscoveryLookupBucketWaitMs = parseNonNegative(
+        j, "serviceDiscoveryLookupBucketWaitMs", o.serviceDiscoveryLookupBucketWaitMs);
     o.gossipsubQueueMaxMessages =
         parseNonNegative(j, "gossipsubQueueMaxMessages", o.gossipsubQueueMaxMessages);
     o.gossipsubQueueMaxBytes =

@@ -72,18 +72,29 @@ StdLogosResult Libp2pModuleImpl::discoUnregisterInterest(const std::string& serv
 }
 
 /// Returns an array of base64 signed XPRs, the form discoStartAdvertising takes.
+/// When `timeoutMs` passes, the lookup returns the ads found so far.
 StdLogosResult Libp2pModuleImpl::discoLookup(
     const std::string& serviceId,
-    const std::string& serviceData)
+    const std::string& serviceData,
+    int64_t timeoutMs)
 {
     LookupRequest req{};
     req.serviceId = nimffi_str(serviceId.c_str());
     req.serviceData = nimffiBytes(serviceData);
+    req.timeoutMs = nimTimeoutFor(timeoutMs);
     return callSyncWith("Failed to lookup",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
             return libp2p_ctx_service_disco_lookup(ctx, &req, &Libp2pModuleImpl::cbAdvertisements, p);
         },
-        [](const SyncResult& r) { return jsonResult(r, json::array()); });
+        [](const SyncResult& r) { return jsonResult(r, json::array()); },
+        awaitTimeoutFor(req.timeoutMs));
+}
+
+StdLogosResult Libp2pModuleImpl::discoLookup(
+    const std::string& serviceId,
+    const std::string& serviceData)
+{
+    return discoLookup(serviceId, serviceData, 0);
 }
 
 StdLogosResult Libp2pModuleImpl::discoLookup(const std::string& serviceId) {

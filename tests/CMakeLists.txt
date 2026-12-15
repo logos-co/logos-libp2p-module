@@ -67,6 +67,7 @@ if(LIBP2P_PATH)
             integration_gossipsub.cpp
             integration_kad.cpp
             integration_service_discovery.cpp
+            integration_timeouts.cpp
             custom_handlers.cpp
             integration_peerstore.cpp
             metrics.cpp

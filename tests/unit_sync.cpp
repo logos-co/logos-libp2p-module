@@ -58,6 +58,17 @@ LOGOS_TEST(await_timeout_for_clamps_without_overflow) {
     LOGOS_ASSERT_EQ(awaitTimeoutFor(INT64_MAX), INT_MAX);
 }
 
+LOGOS_TEST(nim_timeout_for_defaults_and_caps_below_await_limit) {
+    LOGOS_ASSERT_EQ(nimTimeoutFor(0), int64_t(kDefaultOpTimeoutMs));
+    LOGOS_ASSERT_EQ(nimTimeoutFor(-1), int64_t(kDefaultOpTimeoutMs));
+    LOGOS_ASSERT_EQ(nimTimeoutFor(INT64_MIN), int64_t(kDefaultOpTimeoutMs));
+    LOGOS_ASSERT_EQ(nimTimeoutFor(1), int64_t(1));
+    LOGOS_ASSERT_EQ(nimTimeoutFor(INT_MAX - kAwaitSlackMs), int64_t(INT_MAX - kAwaitSlackMs));
+    LOGOS_ASSERT_EQ(nimTimeoutFor(INT_MAX - kAwaitSlackMs + 1), int64_t(INT_MAX - kAwaitSlackMs));
+    LOGOS_ASSERT_EQ(nimTimeoutFor(INT64_MAX), int64_t(INT_MAX - kAwaitSlackMs));
+    LOGOS_ASSERT_EQ(awaitTimeoutFor(nimTimeoutFor(INT64_MAX)), INT_MAX);
+}
+
 LOGOS_TEST(parse_json_response_valid) {
     auto r = parseJsonResponse(R"({"peerId": "16Uiu2abc", "addrs": []})", "peerInfo");
     LOGOS_ASSERT_TRUE(r.success);

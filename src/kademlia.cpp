@@ -3,9 +3,10 @@
 using json = nlohmann::json;
 
 StdLogosResult Libp2pModuleImpl::kadWaitBootstrap(int64_t timeoutMs) {
+    const int64_t limitMs = nimTimeoutFor(timeoutMs);
     return callSync("Failed to wait for DHT bootstrap", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_kad_wait_bootstrap(ctx, timeoutMs, &Libp2pModuleImpl::cbBool, p);
-    }, awaitTimeoutFor(timeoutMs));
+        return libp2p_ctx_kad_wait_bootstrap(ctx, limitMs, &Libp2pModuleImpl::cbBool, p);
+    }, awaitTimeoutFor(limitMs));
 }
 
 StdLogosResult Libp2pModuleImpl::kadFindNode(const std::string& peerId) {

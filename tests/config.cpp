@@ -41,7 +41,7 @@ LOGOS_TEST(config_from_json_overlay) {
     LOGOS_ASSERT_EQ(opts.bootstrapNodes.size(), 1u);
     LOGOS_ASSERT_TRUE(opts.bootstrapNodes[0].first == "16Uiu2bootstrap");
     LOGOS_ASSERT_EQ(opts.bootstrapNodes[0].second.size(), 2u);
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_QUIC);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_QUIC);
     LOGOS_ASSERT_EQ(opts.maxConnections, 200);
     LOGOS_ASSERT_TRUE(opts.mountServiceDiscovery);
     // Untouched keys keep their defaults.
@@ -118,7 +118,7 @@ LOGOS_TEST(config_from_json_partial_keeps_defaults) {
     LOGOS_ASSERT_EQ(opts.maxConnsPerPeer, 4);
     LOGOS_ASSERT_TRUE(opts.addrs.empty());
     LOGOS_ASSERT_TRUE(opts.bootstrapNodes.empty());
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_TCP);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TCP);
     LOGOS_ASSERT_FALSE(opts.mountServiceDiscovery);
 }
 
@@ -127,7 +127,7 @@ LOGOS_TEST(config_load_unset_returns_defaults) {
     Libp2pModuleOptions opts = Libp2pModuleOptions::load();
     LOGOS_ASSERT_TRUE(opts.addrs.empty());
     LOGOS_ASSERT_TRUE(opts.bootstrapNodes.empty());
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_TCP);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TCP);
 }
 
 LOGOS_TEST(config_load_inline_json) {
@@ -136,14 +136,14 @@ LOGOS_TEST(config_load_inline_json) {
     Libp2pModuleOptions opts = Libp2pModuleOptions::load();
     LOGOS_ASSERT_EQ(opts.addrs.size(), 1u);
     LOGOS_ASSERT_TRUE(opts.addrs[0] == "/ip4/0.0.0.0/tcp/7000");
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_QUIC);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_QUIC);
 }
 
 LOGOS_TEST(config_load_inline_json_leading_whitespace) {
     ScopedModuleConfig cfg("  \n\t{\"transport\": \"quic\"}");
 
     Libp2pModuleOptions opts = Libp2pModuleOptions::load();
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_QUIC);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_QUIC);
 }
 
 LOGOS_TEST(config_load_from_file) {
@@ -171,7 +171,7 @@ LOGOS_TEST(config_load_invalid_json_returns_defaults) {
     Libp2pModuleOptions opts = Libp2pModuleOptions::load();
     LOGOS_ASSERT_TRUE(opts.addrs.empty());
     LOGOS_ASSERT_TRUE(opts.bootstrapNodes.empty());
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_TCP);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TCP);
 }
 
 // Valid JSON but a wrong-typed field must not throw out of construction.
@@ -187,7 +187,7 @@ LOGOS_TEST(config_options_defaults) {
     Libp2pModuleOptions opts;
     LOGOS_ASSERT_TRUE(opts.addrs.empty());
     LOGOS_ASSERT_TRUE(opts.bootstrapNodes.empty());
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_TCP);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TCP);
     LOGOS_ASSERT_FALSE(opts.autonat);
     LOGOS_ASSERT_FALSE(opts.autonatV2);
     LOGOS_ASSERT_FALSE(opts.autonatV2Server);
@@ -204,7 +204,7 @@ LOGOS_TEST(config_options_designated_init) {
     LOGOS_ASSERT_TRUE(opts.circuitRelay);
     LOGOS_ASSERT_TRUE(opts.addrs.empty());
     LOGOS_ASSERT_TRUE(opts.bootstrapNodes.empty());
-    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TYPE_TCP);
+    LOGOS_ASSERT_EQ(opts.transport, TRANSPORT_TCP);
     LOGOS_ASSERT_FALSE(opts.autonat);
     LOGOS_ASSERT_FALSE(opts.autonatV2);
     LOGOS_ASSERT_FALSE(opts.autonatV2Server);
@@ -297,6 +297,15 @@ LOGOS_TEST(config_gossipsub_rate_limit_without_interval_fails) {
     LOGOS_ASSERT_FALSE(plugin.ok());
 }
 
+LOGOS_TEST(config_disco_lookup_tunables_without_mount_fails) {
+    for (const auto& opts : {Libp2pModuleOptions{ .serviceDiscoveryFLookup = 3 },
+                             Libp2pModuleOptions{ .serviceDiscoveryLookupBucketWaitMs = 250 }}) {
+        Libp2pModuleImpl plugin(opts);
+        LOGOS_ASSERT_FALSE(plugin.start().success);
+        LOGOS_ASSERT_FALSE(plugin.ok());
+    }
+}
+
 LOGOS_TEST(config_tcp_transport) {
     Libp2pModuleImpl plugin;
     LOGOS_ASSERT_TRUE(plugin.start().success);
@@ -319,7 +328,7 @@ LOGOS_TEST(config_tcp_transport) {
 }
 
 LOGOS_TEST(config_quic_transport) {
-    Libp2pModuleImpl plugin(Libp2pModuleOptions{ .transport = TRANSPORT_TYPE_QUIC });
+    Libp2pModuleImpl plugin(Libp2pModuleOptions{ .transport = TRANSPORT_QUIC });
     LOGOS_ASSERT_TRUE(plugin.start().success);
 
     auto res = plugin.peerInfo();
