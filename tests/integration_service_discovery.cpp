@@ -994,30 +994,24 @@ LOGOS_TEST(create_xpr) {
     Libp2pModuleImpl node(discoOptions());
     LOGOS_ASSERT_TRUE(node.start().success);
 
-    auto [peerId, addrs] = getPeerInfoPair(node);
-
-    std::map<std::string, std::vector<uint8_t>> services = {
-        {"chat", {0x01, 0x02, 0x03}},
-        {"file-share", {}},
-    };
-
-    auto res = node.createXpr(addrs, services, 42);
-    LOGOS_ASSERT_TRUE(res.success);
-    LOGOS_ASSERT_FALSE(res.value.get<std::string>().empty());
-
-    // Only seqNo changes, so a differing payload isolates the seqNo branch.
-    auto resSeq = node.createXpr(addrs, services, 43);
-    LOGOS_ASSERT_TRUE(resSeq.success);
-    LOGOS_ASSERT_TRUE(res.value.get<std::string>() != resSeq.value.get<std::string>());
+    auto addrs = getPeerInfoPair(node).second;
 
     std::string hostPortAddr = "127.0.0.1:4001";
-    LOGOS_ASSERT_TRUE(node.createXpr({hostPortAddr}, services, 42).error.find(
+    LOGOS_ASSERT_TRUE(node.createXpr({hostPortAddr}, {}, 42).error.find(
         "invalid multiaddress '" + hostPortAddr + "'") != std::string::npos);
 
-    // Empty addrs falls back to listen addresses; seqNo 0 uses current time.
+    uint64_t startTimestamp = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
     auto resDefaults = node.createXpr({}, {}, 0);
+    uint64_t endTimestamp = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+
     LOGOS_ASSERT_TRUE(resDefaults.success);
-    LOGOS_ASSERT_FALSE(resDefaults.value.get<std::string>().empty());
+    auto decoded = node.decodeXpr(resDefaults.value.get<std::string>());
+    LOGOS_ASSERT_TRUE(decoded.success);
+    LOGOS_ASSERT_EQ(decoded.value["addrs"], nlohmann::json(addrs));
+    LOGOS_ASSERT_GE(decoded.value["seqNo"].get<uint64_t>(), startTimestamp);
+    LOGOS_ASSERT_LE(decoded.value["seqNo"].get<uint64_t>(), endTimestamp);
 
     LOGOS_ASSERT_TRUE(node.stop().success);
 }
@@ -1026,7 +1020,8 @@ LOGOS_TEST(decode_xpr) {
     Libp2pModuleImpl node(discoOptions());
     LOGOS_ASSERT_TRUE(node.start().success);
 
-    auto [peerId, addrs] = getPeerInfoPair(node);
+    std::string peerId = getPeerInfoPair(node).first;
+    std::vector<std::string> addrs = {"/ip4/203.0.113.7/tcp/4001", "/ip4/198.51.100.7/tcp/4002"};
 
     // None of 0x80/0xfe/0xff is valid UTF-8 and 0x00 terminates a C string:
     // together they catch a lossy UTF-8 round-trip and a truncating one alike.
@@ -1045,6 +1040,7 @@ LOGOS_TEST(decode_xpr) {
     auto decoded = node.decodeXpr(signedXpr);
     LOGOS_ASSERT_TRUE(decoded.success);
     LOGOS_ASSERT_EQ(decoded.value["peerId"].get<std::string>(), peerId);
+    LOGOS_ASSERT_EQ(decoded.value["addrs"], nlohmann::json(addrs));
     LOGOS_ASSERT_EQ(decoded.value["seqNo"].get<uint64_t>(), 42u);
     LOGOS_ASSERT_EQ(decoded.value["services"].size(), services.size());
     // std::map orders its keys, so "chat" precedes "file-share" on the wire.
@@ -1056,14 +1052,19 @@ LOGOS_TEST(decode_xpr) {
     LOGOS_ASSERT_EQ(decoded.value["services"][1]["id"].get<std::string>(), "file-share");
     LOGOS_ASSERT_TRUE(decoded.value["services"][1]["data"].get<std::string>().empty());
 
-    // A flipped byte must fail signature verification, not silently decode.
     std::string rawBytes = base64Decode(signedXpr);
     rawBytes[rawBytes.size() / 2] ^= 0xff;
     std::string tampered = base64Encode(
         std::vector<uint8_t>(rawBytes.begin(), rawBytes.end()));
-    LOGOS_ASSERT_FALSE(node.decodeXpr(tampered).success);
+    LOGOS_ASSERT_TRUE(node.decodeXpr(tampered).error.find(
+        "EnvelopeInvalidSignature") != std::string::npos);
 
-    LOGOS_ASSERT_FALSE(node.decodeXpr("").success);
+    LOGOS_ASSERT_TRUE(node.decodeXpr("").error.find(
+        "decodeXpr: empty XPR") != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.decodeXpr("not base64!").error.find(
+        "decodeXpr: invalid base64: base64Decode: length is not a multiple of 4") != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.decodeXpr(base64Encode(std::vector<uint8_t>(32, 0))).error.find(
+        "failed to decode signed extended peer record") != std::string::npos);
 
     LOGOS_ASSERT_TRUE(node.stop().success);
 }
