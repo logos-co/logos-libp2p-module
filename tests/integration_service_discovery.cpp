@@ -41,6 +41,11 @@ static int64_t serverModeCount(Libp2pModuleImpl& node) {
     return metricCount(node, "kad_server_mode", "", "");
 }
 
+// Each table that drops a peer for resetting a REGISTER or GET_ADS stream adds one.
+static int64_t resetEvictionCount(Libp2pModuleImpl& node) {
+    return metricCount(node, "kad_routing_table_evictions_total", "reason", "reset");
+}
+
 // TODO: iftech/nim-libp2p#3670
 static int64_t registerSentCount(Libp2pModuleImpl& node) {
     return metricCount(node, "cd_messages_sent_total", "type", "ok(register)");
@@ -232,6 +237,63 @@ LOGOS_TEST(disco_lookup_returns_at_most_f_lookup_ads) {
 
     LOGOS_ASSERT_TRUE(discovererNodeB->stop().success);
     LOGOS_ASSERT_TRUE(discovererNodeA->stop().success);
+    LOGOS_ASSERT_TRUE(registrarNode.stop().success);
+}
+
+LOGOS_TEST(disco_lookup_finds_ad_at_registrar_learned_from_closer_peers) {
+    Libp2pModuleImpl registrarNode(discoOptions());
+    LOGOS_ASSERT_TRUE(registrarNode.start().success);
+    LOGOS_ASSERT_TRUE(registrarNode.discoStart().success);
+    auto [registrarPeerId, registrarAddrs] = getPeerInfoPair(registrarNode);
+
+    // registrarNode caches its own ad from 127.0.0.1, so advertiserNode waits about E = 900 s.
+    int64_t confirmedBaselineCount = confirmedCount(registrarNode);
+    LOGOS_ASSERT_TRUE(registrarNode.discoStartAdvertising("other-service", "", "").success);
+    pollUntil([&] {
+        return confirmedCount(registrarNode) == confirmedBaselineCount + 1;
+    }, 2000);
+
+    // discovererNode runs as a client, so it admits no REGISTER and keeps no copy of the ad.
+    Libp2pModuleOptions discovererOpts = discoOptions();
+    discovererOpts.serviceDiscoveryMode = SERVICE_DISCOVERY_MODE_CLIENT;
+    auto discovererNode = startDiscoPeer(registrarPeerId, registrarAddrs, discovererOpts);
+
+    std::string serviceId = "learned-service";
+
+    // discovererNode builds its search table before a FIND_NODE reply could name advertiserNode.
+    LOGOS_ASSERT_EQ(discovererNode->discoRegisterInterest(serviceId).value, true);
+
+    auto advertiserNode = startDiscoPeer(registrarPeerId, registrarAddrs);
+    auto [advertiserPeerId, advertiserAddrs] = getPeerInfoPair(*advertiserNode);
+
+    auto xpr = advertiserNode->createXpr(advertiserAddrs, {{serviceId, {}}}, 0);
+    LOGOS_ASSERT_TRUE(xpr.success);
+    std::string advertisement = xpr.value.get<std::string>();
+    confirmedBaselineCount = confirmedCount(*advertiserNode);
+
+    LOGOS_ASSERT_TRUE(advertiserNode->discoStartAdvertising(serviceId, advertisement).success);
+
+    // advertiserNode registers the ad with itself.
+    pollUntil([&] {
+        return confirmedCount(*advertiserNode) == confirmedBaselineCount + 1;
+    }, 2000);
+
+    auto res = discovererNode->peerstoreGetPeerInfo(advertiserPeerId);
+    LOGOS_ASSERT_TRUE(res.success);
+    LOGOS_ASSERT_TRUE(res.value["addrs"].empty());
+
+    pollUntil([&] {
+        res = discovererNode->discoLookup(serviceId, "", 5000);
+        LOGOS_ASSERT_TRUE(res.success);
+        return !res.value.empty();
+    }, 2000);
+
+    LOGOS_ASSERT_EQ(res.value[0].get<std::string>(), advertisement);
+    // registrarNode admitted no copy, so only advertiserNode could answer the lookup.
+    LOGOS_ASSERT_EQ(confirmedCount(*advertiserNode), confirmedBaselineCount + 1);
+
+    LOGOS_ASSERT_TRUE(discovererNode->stop().success);
+    LOGOS_ASSERT_TRUE(advertiserNode->stop().success);
     LOGOS_ASSERT_TRUE(registrarNode.stop().success);
 }
 
@@ -491,6 +553,73 @@ LOGOS_TEST(disco_signed_ad_for_two_services_found_unchanged) {
 
     LOGOS_ASSERT_TRUE(discovererNode->stop().success);
     LOGOS_ASSERT_TRUE(advertiserNode->stop().success);
+    LOGOS_ASSERT_TRUE(registrarNode.stop().success);
+}
+
+LOGOS_TEST(disco_client_mode_node_acts_only_as_discoverer) {
+    Libp2pModuleImpl registrarNode(discoOptions());
+    LOGOS_ASSERT_TRUE(registrarNode.start().success);
+    LOGOS_ASSERT_TRUE(registrarNode.discoStart().success);
+    auto [registrarPeerId, registrarAddrs] = getPeerInfoPair(registrarNode);
+
+    auto advertiserNodeA = startDiscoPeer(registrarPeerId, registrarAddrs);
+    auto advertiserAddrsA = getPeerInfoPair(*advertiserNodeA).second;
+
+    Libp2pModuleOptions clientOpts = discoOptions();
+    clientOpts.serviceDiscoveryMode = SERVICE_DISCOVERY_MODE_CLIENT;
+    auto clientNode = startDiscoPeer(registrarPeerId, registrarAddrs, clientOpts);
+    auto [clientPeerId, clientAddrs] = getPeerInfoPair(*clientNode);
+
+    // advertiserNodeB and discovererNode know only clientNode, so they send their requests there.
+    auto advertiserNodeB = startDiscoPeer(clientPeerId, clientAddrs);
+
+    // discovererNode runs as a client, so it admits no REGISTER and keeps no copy of the ad.
+    Libp2pModuleOptions discovererOpts = discoOptions();
+    discovererOpts.serviceDiscoveryMode = SERVICE_DISCOVERY_MODE_CLIENT;
+    auto discovererNode = startDiscoPeer(clientPeerId, clientAddrs, discovererOpts);
+
+    std::string serviceId = "client-service";
+
+    LOGOS_ASSERT_TRUE(clientNode->discoStartAdvertising(serviceId, "", "").error.find(
+        "cannot advertise in client mode") != std::string::npos);
+
+    auto xpr = advertiserNodeA->createXpr(advertiserAddrsA, {{serviceId, {}}}, 0);
+    LOGOS_ASSERT_TRUE(xpr.success);
+    std::string advertisement = xpr.value.get<std::string>();
+    int64_t confirmedBaselineCount = confirmedCount(*advertiserNodeA);
+
+    LOGOS_ASSERT_TRUE(advertiserNodeA->discoStartAdvertising(serviceId, advertisement).success);
+
+    // registrarNode admits the ad, and advertiserNodeA also registers it with itself.
+    pollUntil([&] {
+        return confirmedCount(*advertiserNodeA) == confirmedBaselineCount + 2;
+    }, 2000);
+
+    auto res = clientNode->discoLookup(serviceId);
+    LOGOS_ASSERT_TRUE(res.success);
+    LOGOS_ASSERT_EQ(res.value.size(), size_t(1));
+    LOGOS_ASSERT_EQ(res.value[0].get<std::string>(), advertisement);
+
+    int64_t evictionBaselineCount = resetEvictionCount(*advertiserNodeB);
+
+    LOGOS_ASSERT_TRUE(advertiserNodeB->discoStartAdvertising("other-service", "", "").success);
+
+    // advertiserNodeB evicts clientNode when clientNode resets the REGISTER stream.
+    pollUntil([&] {
+        return resetEvictionCount(*advertiserNodeB) > evictionBaselineCount;
+    }, 2000);
+
+    evictionBaselineCount = resetEvictionCount(*discovererNode);
+
+    res = discovererNode->discoLookup(serviceId);
+    LOGOS_ASSERT_TRUE(res.success);
+    LOGOS_ASSERT_TRUE(res.value.empty());
+    LOGOS_ASSERT_TRUE(resetEvictionCount(*discovererNode) > evictionBaselineCount);
+
+    LOGOS_ASSERT_TRUE(discovererNode->stop().success);
+    LOGOS_ASSERT_TRUE(advertiserNodeB->stop().success);
+    LOGOS_ASSERT_TRUE(clientNode->stop().success);
+    LOGOS_ASSERT_TRUE(advertiserNodeA->stop().success);
     LOGOS_ASSERT_TRUE(registrarNode.stop().success);
 }
 
