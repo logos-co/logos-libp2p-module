@@ -46,6 +46,15 @@ LOGOS_TEST(parse_transport_missing_or_wrong_type_keeps_fallback) {
     LOGOS_ASSERT_EQ(cfg::parseTransport(wrong, TRANSPORT_QUIC), TRANSPORT_QUIC);
 }
 
+LOGOS_TEST(parse_service_discovery_mode_server_and_client) {
+    auto serverJson = json::parse(R"({"serviceDiscoveryMode": "server"})");
+    auto clientJson = json::parse(R"({"serviceDiscoveryMode": "client"})");
+    LOGOS_ASSERT_EQ(cfg::parseServiceDiscoveryMode(serverJson, SERVICE_DISCOVERY_MODE_CLIENT),
+                    SERVICE_DISCOVERY_MODE_SERVER);
+    LOGOS_ASSERT_EQ(cfg::parseServiceDiscoveryMode(clientJson, SERVICE_DISCOVERY_MODE_SERVER),
+                    SERVICE_DISCOVERY_MODE_CLIENT);
+}
+
 LOGOS_TEST(apply_overlays_present_keys) {
     auto j = json::parse(R"({
         "addrs": ["/ip4/0.0.0.0/tcp/9000"],
@@ -129,13 +138,29 @@ LOGOS_TEST(apply_reads_gossipsub_ingress_limits) {
     LOGOS_ASSERT_TRUE(opts.gossipsubDisconnectPeerAboveRateLimit);
 }
 
-LOGOS_TEST(apply_reads_service_discovery_lookup_tunables) {
+LOGOS_TEST(apply_reads_service_discovery_tunables) {
     Libp2pModuleOptions opts;
-    cfg::apply(json::parse(R"({"serviceDiscoveryFLookup": 5,
-                               "serviceDiscoveryLookupBucketWaitMs": 250})"),
+    cfg::apply(json::parse(R"({"serviceDiscoveryMode": "client",
+                               "serviceDiscoveryKRegister": 4,
+                               "serviceDiscoveryKLookup": 6,
+                               "serviceDiscoveryFLookup": 5,
+                               "serviceDiscoveryLookupBucketWaitMs": 250,
+                               "serviceDiscoveryFReturn": 12,
+                               "serviceDiscoveryBucketsCount": 8,
+                               "serviceDiscoveryAdvertExpiryMs": 2000,
+                               "serviceDiscoveryRegistrationWindowMs": 3000,
+                               "serviceDiscoveryAdvertCacheCap": 50})"),
                opts);
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryMode, SERVICE_DISCOVERY_MODE_CLIENT);
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryKRegister, int64_t(4));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryKLookup, int64_t(6));
     LOGOS_ASSERT_EQ(opts.serviceDiscoveryFLookup, int64_t(5));
     LOGOS_ASSERT_EQ(opts.serviceDiscoveryLookupBucketWaitMs, int64_t(250));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryFReturn, int64_t(12));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryBucketsCount, int64_t(8));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryAdvertExpiryMs, int64_t(2000));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryRegistrationWindowMs, int64_t(3000));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryAdvertCacheCap, int64_t(50));
 }
 
 LOGOS_TEST(apply_reads_nat_config) {
@@ -213,8 +238,15 @@ LOGOS_TEST(apply_rejects_out_of_range_bounds) {
                             R"({"gossipsubOverheadRateLimitIntervalMs": -1})",
                             R"({"gossipsubMaxMessageSize": 9223372036854775808})",
                             R"({"gossipsubOverheadRateLimitBytes": 9223372036854775808})",
+                            R"({"serviceDiscoveryKRegister": -1})",
+                            R"({"serviceDiscoveryKLookup": -1})",
                             R"({"serviceDiscoveryFLookup": -1})",
-                            R"({"serviceDiscoveryLookupBucketWaitMs": -1})"}) {
+                            R"({"serviceDiscoveryLookupBucketWaitMs": -1})",
+                            R"({"serviceDiscoveryFReturn": -1})",
+                            R"({"serviceDiscoveryBucketsCount": -1})",
+                            R"({"serviceDiscoveryAdvertExpiryMs": -1})",
+                            R"({"serviceDiscoveryRegistrationWindowMs": -1})",
+                            R"({"serviceDiscoveryAdvertCacheCap": -1})"}) {
         Libp2pModuleOptions opts;
         bool threw = false;
         try {
@@ -336,8 +368,16 @@ LOGOS_TEST(options_defaults) {
     LOGOS_ASSERT_EQ(opts.maxConnsPerPeer, 1);
     LOGOS_ASSERT_TRUE(opts.gossipsubTriggerSelf);
     LOGOS_ASSERT_FALSE(opts.mountServiceDiscovery);
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryMode, SERVICE_DISCOVERY_MODE_SERVER);
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryKRegister, int64_t(0));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryKLookup, int64_t(0));
     LOGOS_ASSERT_EQ(opts.serviceDiscoveryFLookup, int64_t(0));
     LOGOS_ASSERT_EQ(opts.serviceDiscoveryLookupBucketWaitMs, int64_t(0));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryFReturn, int64_t(0));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryBucketsCount, int64_t(0));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryAdvertExpiryMs, int64_t(0));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryRegistrationWindowMs, int64_t(0));
+    LOGOS_ASSERT_EQ(opts.serviceDiscoveryAdvertCacheCap, int64_t(0));
     LOGOS_ASSERT_EQ(opts.gossipsubQueueMaxMessages, size_t(1024));
     LOGOS_ASSERT_EQ(opts.gossipsubQueueMaxBytes, size_t(4 * 1024 * 1024));
     LOGOS_ASSERT_EQ(opts.gossipsubMaxMessageSize, int64_t(0));
@@ -375,6 +415,17 @@ LOGOS_TEST(from_json_wrong_field_type_clears_ok) {
     bool ok = true;
     auto opts = Libp2pModuleOptions::fromJson(R"({"maxConnections": "nope"})", ok);
     LOGOS_ASSERT_FALSE(ok);
+}
+
+LOGOS_TEST(from_json_service_discovery_mode_unknown_or_wrong_type_clears_ok) {
+    for (const char* raw : {R"({"serviceDiscoveryMode": "relay"})",
+                            R"({"serviceDiscoveryMode": 1})"}) {
+        bool ok = true;
+        std::string err;
+        Libp2pModuleOptions::fromJson(raw, ok, &err);
+        LOGOS_ASSERT_FALSE(ok);
+        LOGOS_ASSERT_TRUE(err == "serviceDiscoveryMode must be \"server\" or \"client\"");
+    }
 }
 
 LOGOS_TEST(from_json_reports_error_reason) {

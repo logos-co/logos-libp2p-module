@@ -213,8 +213,16 @@ void Libp2pModuleImpl::applyOptions(const Libp2pModuleOptions& options) {
     m_libp2pConfig.mountKad = options.mountKad;
     m_libp2pConfig.serviceDiscovery.mount = options.mountServiceDiscovery;
     m_libp2pConfig.serviceDiscovery.disableXprPublishing = options.mountServiceDiscovery;
+    m_libp2pConfig.serviceDiscovery.mode = options.serviceDiscoveryMode;
+    m_libp2pConfig.serviceDiscovery.kRegister = options.serviceDiscoveryKRegister;
+    m_libp2pConfig.serviceDiscovery.kLookup = options.serviceDiscoveryKLookup;
     m_libp2pConfig.serviceDiscovery.fLookup = options.serviceDiscoveryFLookup;
     m_libp2pConfig.serviceDiscovery.lookupBucketWaitMs = options.serviceDiscoveryLookupBucketWaitMs;
+    m_libp2pConfig.serviceDiscovery.fReturn = options.serviceDiscoveryFReturn;
+    m_libp2pConfig.serviceDiscovery.bucketsCount = options.serviceDiscoveryBucketsCount;
+    m_libp2pConfig.serviceDiscovery.advertExpiryMs = options.serviceDiscoveryAdvertExpiryMs;
+    m_libp2pConfig.serviceDiscovery.registrationWindowMs = options.serviceDiscoveryRegistrationWindowMs;
+    m_libp2pConfig.serviceDiscovery.advertCacheCap = options.serviceDiscoveryAdvertCacheCap;
 
     m_libp2pConfig.muxer = MUXER_TYPE_MPLEX;
     m_libp2pConfig.transports = options.transport;
