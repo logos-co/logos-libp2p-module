@@ -1,7 +1,6 @@
 #include <logos_test.h>
 #include <plugin.h>
 #include <chrono>
-#include <thread>
 #include "test_helpers.h"
 
 LOGOS_TEST(integration_bootstrap_auto_connect) {
@@ -14,13 +13,11 @@ LOGOS_TEST(integration_bootstrap_auto_connect) {
     });
     LOGOS_ASSERT_TRUE(nodeB.start().success);
 
-    auto peersRes = nodeB.connectedPeers(PEER_DIRECTION_OUTBOUND);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (peersRes.success && peersRes.value.empty() &&
-           std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    StdLogosResult peersRes;
+    pollUntil(std::chrono::steady_clock::now() + std::chrono::seconds(5), [&] {
         peersRes = nodeB.connectedPeers(PEER_DIRECTION_OUTBOUND);
-    }
+        return !peersRes.success || !peersRes.value.empty();
+    });
     LOGOS_ASSERT_TRUE(peersRes.success);
     auto peers = peersRes.value;
     LOGOS_ASSERT_FALSE(peers.empty());

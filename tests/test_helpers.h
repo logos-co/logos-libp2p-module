@@ -1,11 +1,38 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <logos_test.h>
 #include <plugin.h>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
+
+// Returns at the deadline without failing, so the caller asserts the outcome.
+template <typename Condition>
+void pollUntil(std::chrono::steady_clock::time_point deadline, Condition done) {
+    while (!done() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+}
+
+// Returns 0 until the counter has its first sample.
+inline int64_t metricCount(Libp2pModuleImpl& node, const std::string& metricName,
+                           const std::string& labelName, const std::string& labelValue) {
+    // payload keeps the result alive. A loop over collectMetrics()["metrics"] reads freed memory.
+    const auto payload = node.collectMetrics();
+    for (const auto& m : payload["metrics"]) {
+        if (m.value("name", std::string{}) != metricName) {
+            continue;
+        }
+        if (m["labels"].value(labelName, std::string{}) != labelValue) {
+            continue;
+        }
+        return static_cast<int64_t>(m["value"].get<double>());
+    }
+    return 0;
+}
 
 inline std::pair<std::string, std::vector<std::string>> getPeerInfoPair(Libp2pModuleImpl& node) {
     auto res = node.peerInfo();
