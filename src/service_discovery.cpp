@@ -115,7 +115,7 @@ StdLogosResult Libp2pModuleImpl::discoRandomLookup() {
 }
 
 /// Builds and signs the node's own Extended Peer Record, returning the signed
-/// protobuf bytes. Empty `addrs` uses the listen addresses; `seqNo` 0 uses now.
+/// protobuf bytes as base64. Empty `addrs` uses the listen addresses; `seqNo` 0 uses now.
 /// `services` maps a service id to its advertised payload, which is arbitrary
 /// bytes: it is carried as `bstr` and reaches the record byte for byte, with no
 /// UTF-8 round-trip in between.
