@@ -60,7 +60,7 @@ StdLogosResult runPastDefaultAwait(Op&& op) {
     return res;
 }
 
-void lookupOutlastsDefaultAwait() {
+void lookupAgainstSilentPeers(int64_t timeoutMs) {
     std::vector<std::unique_ptr<Libp2pModuleImpl>> silent;
     Libp2pModuleOptions seekerOpts{ .mountServiceDiscovery = true,
                                     .serviceDiscoveryLookupBucketWaitMs = 5000 };
@@ -73,12 +73,20 @@ void lookupOutlastsDefaultAwait() {
     LOGOS_ASSERT_TRUE(seeker.discoStart().success);
 
     auto res = runPastDefaultAwait(
-        [&] { return seeker.discoLookup(kSilentService, "", kPastDefaultAwaitMs + 5000); });
+        [&] { return seeker.discoLookup(kSilentService, "", timeoutMs); });
     LOGOS_ASSERT_TRUE(res.success);
     LOGOS_ASSERT_TRUE(res.value.empty());
 
     LOGOS_ASSERT_TRUE(seeker.stop().success);
     for (auto& node : silent) LOGOS_ASSERT_TRUE(node->stop().success);
+}
+
+void lookupOutlastsDefaultAwait() {
+    lookupAgainstSilentPeers(kPastDefaultAwaitMs + 5000);
+}
+
+void lookupWithoutTimeoutEndsInNim() {
+    lookupAgainstSilentPeers(0);
 }
 
 void readLpOutlastsDefaultAwait() {
@@ -136,9 +144,10 @@ void bootstrapWaitWithoutTimeoutEndsInNim() {
 // Each case keeps Nim busy past the default await, so it fails with a bare "timeout" when the C++ side gives up first.
 LOGOS_TEST(slow_calls_outlast_the_default_await) {
     std::vector<std::future<void>> runs;
-    for (auto run : {lookupOutlastsDefaultAwait, readLpOutlastsDefaultAwait,
-                     readExactlyOutlastsDefaultAwait, connectWithoutTimeoutEndsInNim,
-                     dialWithoutTimeoutEndsInNim, bootstrapWaitWithoutTimeoutEndsInNim}) {
+    for (auto run : {lookupOutlastsDefaultAwait, lookupWithoutTimeoutEndsInNim,
+                     readLpOutlastsDefaultAwait, readExactlyOutlastsDefaultAwait,
+                     connectWithoutTimeoutEndsInNim, dialWithoutTimeoutEndsInNim,
+                     bootstrapWaitWithoutTimeoutEndsInNim}) {
         runs.push_back(std::async(std::launch::async, run));
     }
     for (auto& run : runs) run.get();
