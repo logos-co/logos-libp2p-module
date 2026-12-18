@@ -29,7 +29,6 @@ LOGOS_TEST(custom_handlers_mount_empty_proto) {
 
 LOGOS_TEST(custom_handlers_mount_nul_proto) {
     Libp2pModuleImpl node;
-    node.emitEvent = noopEmitEvent;
     LOGOS_ASSERT_TRUE(node.start().success);
     auto res = node.mountProtocol("/nul/proto" + std::string(1, '\0') + "tail");
     LOGOS_ASSERT_FALSE(res.success);

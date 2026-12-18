@@ -183,12 +183,17 @@ void Libp2pModuleImpl::publishEmitEvent() {
 Libp2pModuleImpl::Libp2pModuleImpl(const Libp2pModuleOptions& options)
     : ctx(nullptr)
 {
-    applyOptions(options);
+    try {
+        applyOptions(options);
+    } catch (const std::invalid_argument& e) {
+        m_optionsError = e.what();
+    }
     m_eventWorker = std::thread([pipe = m_pipe] { pipe->run(); });
     m_releaseThread = std::thread([this, worker = m_releaseWorker] { runReleases(worker); });
 }
 
 void Libp2pModuleImpl::applyOptions(const Libp2pModuleOptions& options) {
+    m_optionsError.clear();
     m_libp2pConfig = Libp2pConfig{};
     m_addrs.clear();
     m_addrsFfi.clear();
@@ -311,6 +316,12 @@ SyncResult Libp2pModuleImpl::spawnContext(Libp2pConfig& cfg) {
 
 StdLogosResult Libp2pModuleImpl::createContext() {
     m_initError.clear();
+
+    if (!m_optionsError.empty()) {
+        m_initError = "invalid options: " + m_optionsError;
+        fprintf(stderr, "libp2p_module: %s\n", m_initError.c_str());
+        return {false, {}, m_initError};
+    }
 
     // An empty privKey leaves the seq nil, so the Nim side generates a fresh
     // identity; a supplied key gives a stable peer id across restarts.
@@ -542,16 +553,17 @@ StdLogosResult Libp2pModuleImpl::connectPeer(
     const std::vector<std::string>& multiaddrs,
     int64_t timeoutMs)
 {
+    const int64_t limitMs = nimTimeoutFor(timeoutMs);
     return callSync("Failed to connect", [&](LibP2PCtx* ctx, SyncPromise* p) {
         auto addrsFfi = toNimFfiStrs(multiaddrs);
 
         ConnectRequest req{};
         req.peerId = nimffiStr(peerId);
         req.multiaddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
-        req.timeoutMs = nimTimeoutFor(timeoutMs);
+        req.timeoutMs = limitMs;
 
         return libp2p_ctx_connect(ctx, &req, &Libp2pModuleImpl::cbBool, p);
-    }, awaitTimeoutFor(nimTimeoutFor(timeoutMs)));
+    }, awaitTimeoutFor(limitMs));
 }
 
 StdLogosResult Libp2pModuleImpl::disconnectPeer(const std::string& peerId) {
@@ -625,6 +637,7 @@ StdLogosResult Libp2pModuleImpl::dialWithAddrs(
     bool forceDial,
     int64_t timeoutMs)
 {
+    const int64_t limitMs = nimTimeoutFor(timeoutMs);
     return callSyncWith("Failed to dial",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
             auto addrsFfi = toNimFfiStrs(multiaddrs);
@@ -634,7 +647,7 @@ StdLogosResult Libp2pModuleImpl::dialWithAddrs(
             req.proto = nimffiStr(proto);
             req.multiaddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
             req.forceDial = forceDial;
-            req.timeoutMs = nimTimeoutFor(timeoutMs);
+            req.timeoutMs = limitMs;
 
             return libp2p_ctx_dial(ctx, &req, &Libp2pModuleImpl::cbDial, p);
         },
@@ -642,7 +655,7 @@ StdLogosResult Libp2pModuleImpl::dialWithAddrs(
             if (r.data.is_number()) return {true, r.data, ""};
             return {true, 0, ""};
         },
-        awaitTimeoutFor(nimTimeoutFor(timeoutMs)));
+        awaitTimeoutFor(limitMs));
 }
 
 StdLogosResult Libp2pModuleImpl::circuitRelayReserve(

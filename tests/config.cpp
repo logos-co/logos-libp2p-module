@@ -293,6 +293,17 @@ LOGOS_TEST(config_gossipsub_limit_without_mount_fails) {
     LOGOS_ASSERT_FALSE(plugin.ok());
 }
 
+LOGOS_TEST(config_string_with_nul_fails) {
+    std::string nulString("nul\0tail", 8);
+    for (const auto& options : {Libp2pModuleOptions{.addrs = {nulString}},
+                                Libp2pModuleOptions{.bootstrapNodes = {{nulString, {}}}},
+                                Libp2pModuleOptions{.bootstrapNodes = {{"peer", {nulString}}}},
+                                Libp2pModuleOptions{.natExplicitIp = nulString}}) {
+        Libp2pModuleImpl plugin(options);
+        LOGOS_ASSERT_TRUE(plugin.start().error.find("must not contain NUL bytes") != std::string::npos);
+    }
+}
+
 // A budget without its interval never refills, so the pair goes together.
 LOGOS_TEST(config_gossipsub_rate_limit_without_interval_fails) {
     Libp2pModuleImpl plugin(

@@ -81,16 +81,17 @@ StdLogosResult Libp2pModuleImpl::discoLookup(
     const std::string& serviceData,
     int64_t timeoutMs)
 {
+    const int64_t limitMs = nimTimeoutFor(timeoutMs);
     return callSyncWith("Failed to lookup",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
             LookupRequest req{};
             req.serviceId = nimffiStr(serviceId);
             req.serviceData = nimffiBytes(serviceData);
-            req.timeoutMs = nimTimeoutFor(timeoutMs);
+            req.timeoutMs = limitMs;
             return libp2p_ctx_service_disco_lookup(ctx, &req, &Libp2pModuleImpl::cbAdvertisements, p);
         },
         [](const SyncResult& r) { return jsonResult(r, json::array()); },
-        awaitTimeoutFor(nimTimeoutFor(timeoutMs)));
+        awaitTimeoutFor(limitMs));
 }
 
 StdLogosResult Libp2pModuleImpl::discoLookup(
