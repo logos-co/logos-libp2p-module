@@ -435,8 +435,9 @@ private:
     void publishEmitEvent();
 
     // Wraps the new-promise / invoke / await / clean-up dance shared by every
-    // sync-over-async libp2p op. `invoke(SyncPromise*)` calls the cbinding and
-    // returns its sync ret. The Transform overload maps the resolved SyncResult
+    // sync-over-async libp2p op. `invoke(SyncPromise*)` builds the request, calls
+    // the cbinding and returns its sync ret; a std::invalid_argument it throws
+    // becomes a failed result. The Transform overload maps the resolved SyncResult
     // into the final StdLogosResult. `awaitMs` bounds the wait; ops carrying a
     // caller timeout pass awaitTimeoutFor(theirTimeout) so the await outlasts it.
     template <class Invoke>
@@ -460,7 +461,13 @@ private:
             p = new SyncPromise();
             f = p->get_future();
             flushReleases(gate, ctx);
-            ret = invoke(ctx, p);
+            try {
+                ret = invoke(ctx, p);
+            } catch (const std::invalid_argument& e) {
+                // The conversion threw before the binding received p.
+                delete p;
+                return {false, {}, std::string(errPrefix) + ": " + e.what()};
+            }
         }
 
         return awaitReply(errPrefix, p, f, ret, std::forward<Transform>(transform), awaitMs);

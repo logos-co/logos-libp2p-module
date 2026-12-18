@@ -5,11 +5,11 @@
 StdLogosResult Libp2pModuleImpl::gossipsubPublish(
     const std::string& topic, const std::vector<uint8_t>& data)
 {
-    PublishRequest req{};
-    req.topic = nimffi_str(topic.c_str());
-    req.data = nimffiBytes(data);
     return callSyncWith("Failed to publish",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
+            PublishRequest req{};
+            req.topic = nimffiStr(topic);
+            req.data = nimffiBytes(data);
             return libp2p_ctx_gossipsub_publish(ctx, &req, &Libp2pModuleImpl::cbPublish, p);
         },
         [](const SyncResult& r) { return jsonResult(r, 0); });
@@ -21,7 +21,7 @@ StdLogosResult Libp2pModuleImpl::gossipsubSubscribe(const std::string& topic) {
     // needs the emit snapshot published to forward gossipsubMessage events.
     publishEmitEvent();
     return callSync("Failed to subscribe", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_gossipsub_subscribe(ctx, nimffi_str(topic.c_str()),
+        return libp2p_ctx_gossipsub_subscribe(ctx, nimffiStr(topic),
                                               &Libp2pModuleImpl::cbBool, p);
     });
 }
@@ -29,7 +29,7 @@ StdLogosResult Libp2pModuleImpl::gossipsubSubscribe(const std::string& topic) {
 StdLogosResult Libp2pModuleImpl::gossipsubUnsubscribe(const std::string& topic) {
     if (!hasCtx()) return {false, {}, "No libp2p context"};
     auto res = callSync("Failed to unsubscribe", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_gossipsub_unsubscribe(ctx, nimffi_str(topic.c_str()),
+        return libp2p_ctx_gossipsub_unsubscribe(ctx, nimffiStr(topic),
                                                 &Libp2pModuleImpl::cbBool, p);
     });
     if (res.success) {

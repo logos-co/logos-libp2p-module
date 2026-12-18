@@ -892,16 +892,23 @@ LOGOS_TEST(disco_register_interest_returns_false_when_interest_already_registere
     LOGOS_ASSERT_TRUE(node.stop().success);
 }
 
-LOGOS_TEST(disco_service_id_is_cut_at_first_nul) {
-    // TODO: logos-co/logos-libp2p-module#145
+LOGOS_TEST(disco_calls_reject_nul_bytes) {
     Libp2pModuleImpl node(discoOptions());
     LOGOS_ASSERT_TRUE(node.start().success);
-    LOGOS_ASSERT_TRUE(node.discoStart().success);
 
-    std::string serviceId = "cut-service";
+    std::string serviceId = "nul-service" + std::string(1, '\0') + "tail";
+    std::string nulError = "must not contain NUL bytes";
 
-    LOGOS_ASSERT_EQ(node.discoRegisterInterest(serviceId + std::string(1, '\0') + "tail").value, true);
-    LOGOS_ASSERT_EQ(node.discoRegisterInterest(serviceId).value, false);
+    LOGOS_ASSERT_TRUE(
+        node.discoStartAdvertising(serviceId, "", "").error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.discoStopAdvertising(serviceId).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.discoRegisterInterest(serviceId).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.discoUnregisterInterest(serviceId).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.discoLookup(serviceId).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.createXpr({serviceId}, {}, 0).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.createXpr({}, {{serviceId, {}}}, 0).error.find(nulError) != std::string::npos);
 
     LOGOS_ASSERT_TRUE(node.stop().success);
 }

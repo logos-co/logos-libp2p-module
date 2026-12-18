@@ -1,8 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -34,11 +36,22 @@ inline NimFfiBytes nimffiBytes(const std::vector<uint8_t>& data) {
     return NimFfiBytes{const_cast<uint8_t*>(data.data()), data.size()};
 }
 
+inline bool hasNul(const std::string& s) { return s.find('\0') != std::string::npos; }
+inline bool hasNul(const std::vector<std::string>& v) {
+    return std::any_of(v.begin(), v.end(), [](const std::string& s) { return hasNul(s); });
+}
+
+// Unlike nimffi_str, refuses a NUL byte instead of cutting the string there.
+inline NimFfiStr nimffiStr(const std::string& s) {
+    if (hasNul(s)) throw std::invalid_argument("string argument must not contain NUL bytes");
+    return nimffi_str(s.c_str());
+}
+
 // Non-owning NimFfiStr views over each string in `in`, which must outlive them.
 inline std::vector<NimFfiStr> toNimFfiStrs(const std::vector<std::string>& in) {
     std::vector<NimFfiStr> out;
     out.reserve(in.size());
-    for (const auto& s : in) out.push_back(nimffi_str(s.c_str()));
+    for (const auto& s : in) out.push_back(nimffiStr(s));
     return out;
 }
 

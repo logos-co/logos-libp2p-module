@@ -241,7 +241,7 @@ void Libp2pModuleImpl::applyOptions(const Libp2pModuleOptions& options) {
     m_libp2pConfig.natPortMappingUpnp = options.natPortMappingUpnp;
     m_libp2pConfig.natPortMappingNatPmp = options.natPortMappingNatPmp;
     m_natExplicitIp = options.natExplicitIp;
-    m_libp2pConfig.natExplicitIp = nimffi_str(m_natExplicitIp.c_str());
+    m_libp2pConfig.natExplicitIp = nimffiStr(m_natExplicitIp);
     m_libp2pConfig.natDiscoveryTimeoutMs = options.natDiscoveryTimeoutMs;
     m_libp2pConfig.natMappingTimeoutMs = options.natMappingTimeoutMs;
     m_libp2pConfig.natReachabilityV1 = options.natReachabilityV1;
@@ -276,7 +276,7 @@ void Libp2pModuleImpl::applyOptions(const Libp2pModuleOptions& options) {
         }
         for (size_t i = 0; i < n; ++i) {
             BootstrapNode node{};
-            node.peerId = nimffi_str(m_bootstrapPeerIds[i].c_str());
+            node.peerId = nimffiStr(m_bootstrapPeerIds[i]);
             node.multiaddrs =
                 LibP2PSeq_Str{m_bootstrapAddrsFfi[i].data(), m_bootstrapAddrsFfi[i].size()};
             m_bootstrapNodes.push_back(node);
@@ -542,21 +542,21 @@ StdLogosResult Libp2pModuleImpl::connectPeer(
     const std::vector<std::string>& multiaddrs,
     int64_t timeoutMs)
 {
-    auto addrsFfi = toNimFfiStrs(multiaddrs);
-
-    ConnectRequest req{};
-    req.peerId = nimffi_str(peerId.c_str());
-    req.multiaddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
-    req.timeoutMs = nimTimeoutFor(timeoutMs);
-
     return callSync("Failed to connect", [&](LibP2PCtx* ctx, SyncPromise* p) {
+        auto addrsFfi = toNimFfiStrs(multiaddrs);
+
+        ConnectRequest req{};
+        req.peerId = nimffiStr(peerId);
+        req.multiaddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
+        req.timeoutMs = nimTimeoutFor(timeoutMs);
+
         return libp2p_ctx_connect(ctx, &req, &Libp2pModuleImpl::cbBool, p);
-    }, awaitTimeoutFor(req.timeoutMs));
+    }, awaitTimeoutFor(nimTimeoutFor(timeoutMs)));
 }
 
 StdLogosResult Libp2pModuleImpl::disconnectPeer(const std::string& peerId) {
     return callSync("Failed to disconnect", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_disconnect(ctx, nimffi_str(peerId.c_str()),
+        return libp2p_ctx_disconnect(ctx, nimffiStr(peerId),
                                      &Libp2pModuleImpl::cbBool, p);
     });
 }
@@ -625,38 +625,38 @@ StdLogosResult Libp2pModuleImpl::dialWithAddrs(
     bool forceDial,
     int64_t timeoutMs)
 {
-    auto addrsFfi = toNimFfiStrs(multiaddrs);
-
-    DialRequest req{};
-    req.peerId = nimffi_str(peerId.c_str());
-    req.proto = nimffi_str(proto.c_str());
-    req.multiaddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
-    req.forceDial = forceDial;
-    req.timeoutMs = nimTimeoutFor(timeoutMs);
-
     return callSyncWith("Failed to dial",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
+            auto addrsFfi = toNimFfiStrs(multiaddrs);
+
+            DialRequest req{};
+            req.peerId = nimffiStr(peerId);
+            req.proto = nimffiStr(proto);
+            req.multiaddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
+            req.forceDial = forceDial;
+            req.timeoutMs = nimTimeoutFor(timeoutMs);
+
             return libp2p_ctx_dial(ctx, &req, &Libp2pModuleImpl::cbDial, p);
         },
         [](const SyncResult& r) -> StdLogosResult {
             if (r.data.is_number()) return {true, r.data, ""};
             return {true, 0, ""};
         },
-        awaitTimeoutFor(req.timeoutMs));
+        awaitTimeoutFor(nimTimeoutFor(timeoutMs)));
 }
 
 StdLogosResult Libp2pModuleImpl::circuitRelayReserve(
     const std::string& relayPeerId,
     const std::vector<std::string>& relayAddrs)
 {
-    auto addrsFfi = toNimFfiStrs(relayAddrs);
-
-    CircuitRelayReserveRequest req{};
-    req.relayPeerId = nimffi_str(relayPeerId.c_str());
-    req.relayAddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
-
     return callSyncWith("Failed to reserve relay",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
+            auto addrsFfi = toNimFfiStrs(relayAddrs);
+
+            CircuitRelayReserveRequest req{};
+            req.relayPeerId = nimffiStr(relayPeerId);
+            req.relayAddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
+
             return libp2p_ctx_circuit_relay_reserve(ctx, &req,
                                                     &Libp2pModuleImpl::cbReservation, p);
         },
@@ -668,12 +668,12 @@ StdLogosResult Libp2pModuleImpl::dialCircuitRelay(
     const std::string& multiaddr,
     const std::string& proto)
 {
-    DialCircuitRelayRequest req{};
-    req.peerId = nimffi_str(dstPeerId.c_str());
-    req.multiaddr = nimffi_str(multiaddr.c_str());
-    req.proto = nimffi_str(proto.c_str());
     return callSyncWith("Failed to dial circuit relay",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
+            DialCircuitRelayRequest req{};
+            req.peerId = nimffiStr(dstPeerId);
+            req.multiaddr = nimffiStr(multiaddr);
+            req.proto = nimffiStr(proto);
             return libp2p_ctx_dial_circuit_relay(ctx, &req,
                                                  &Libp2pModuleImpl::cbDial, p);
         },

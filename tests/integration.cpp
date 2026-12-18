@@ -352,3 +352,36 @@ LOGOS_TEST(integration_quic_ping_round_trip) {
     LOGOS_ASSERT_TRUE(nodeA.stop().success);
     LOGOS_ASSERT_TRUE(nodeB.stop().success);
 }
+
+LOGOS_TEST(integration_calls_reject_nul_bytes) {
+    Libp2pModuleImpl node;
+    LOGOS_ASSERT_TRUE(node.start().success);
+
+    std::string peerId = "nul-peer" + std::string(1, '\0') + "tail";
+    std::string multiaddr = "nul-addr" + std::string(1, '\0') + "tail";
+    std::string proto = "nul-proto" + std::string(1, '\0') + "tail";
+    std::string nulError = "must not contain NUL bytes";
+
+    LOGOS_ASSERT_TRUE(node.connectPeer(peerId, {}, 0).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.connectPeer("peer", {multiaddr}, 0).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.disconnectPeer(peerId).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.dialWithAddrs(peerId, {}, "/proto", false, 0).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.dialWithAddrs("peer", {multiaddr}, "/proto", false, 0).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.dialWithAddrs("peer", {}, proto, false, 0).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.circuitRelayReserve(peerId, {}).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.circuitRelayReserve("peer", {multiaddr}).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.dialCircuitRelay(peerId, "addr", "/proto").error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.dialCircuitRelay("peer", multiaddr, "/proto").error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.dialCircuitRelay("peer", "addr", proto).error.find(nulError) != std::string::npos);
+
+    LOGOS_ASSERT_TRUE(node.stop().success);
+}
