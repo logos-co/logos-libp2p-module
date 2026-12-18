@@ -225,6 +225,21 @@ LOGOS_TEST(apply_validates_nat_config_boundaries) {
     LOGOS_ASSERT_TRUE(threw);
 }
 
+LOGOS_TEST(apply_rejects_nul_bytes) {
+    for (const char* raw : {R"({"addrs": ["addr\u0000tail"]})",
+                            R"({"bootstrapNodes": [{"peerId": "peer\u0000tail"}]})",
+                            R"({"bootstrapNodes": [{"addrs": ["addr\u0000tail"]}]})"}) {
+        Libp2pModuleOptions opts;
+        bool threw = false;
+        try {
+            cfg::apply(json::parse(raw), opts);
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        LOGOS_ASSERT_TRUE(threw);
+    }
+}
+
 // A negative queue bound read straight into size_t would become a huge positive
 // one, and nim-libp2p refuses a negative ingress limit. A value above the target
 // type is just as bad: it truncates into a smaller bound, or wraps back into the

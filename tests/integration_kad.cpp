@@ -146,3 +146,20 @@ LOGOS_TEST(kad_random_records) {
     LOGOS_ASSERT_TRUE(nodeA.stop().success);
     LOGOS_ASSERT_TRUE(nodeB.stop().success);
 }
+
+LOGOS_TEST(kad_calls_reject_nul_bytes) {
+    Libp2pModuleImpl node;
+    LOGOS_ASSERT_TRUE(node.start().success);
+
+    std::string peerId = "nul-peer" + std::string(1, '\0') + "tail";
+    std::string cid = "nul-cid" + std::string(1, '\0') + "tail";
+    std::string nulError = "must not contain NUL bytes";
+
+    LOGOS_ASSERT_TRUE(node.kadFindNode(peerId).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.kadAddProvider(cid).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.kadStartProviding(cid).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.kadStopProviding(cid).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.kadGetProviders(cid).error.find(nulError) != std::string::npos);
+
+    LOGOS_ASSERT_TRUE(node.stop().success);
+}
