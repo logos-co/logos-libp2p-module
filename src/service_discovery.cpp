@@ -35,7 +35,7 @@ StdLogosResult Libp2pModuleImpl::discoStartAdvertising(
 
     return callSync("Failed to start advertising", [&](LibP2PCtx* ctx, SyncPromise* p) {
         StartAdvertisingRequest req{};
-        req.serviceId = nimffiStr(serviceId);
+        req.serviceId = cStr(serviceId);
         req.serviceData = nimffiBytes(serviceData);
         req.advertisement = nimffiBytes(advertBytes);
         return libp2p_ctx_service_disco_start_advertising(ctx, &req,
@@ -52,7 +52,7 @@ StdLogosResult Libp2pModuleImpl::discoStartAdvertising(
 
 StdLogosResult Libp2pModuleImpl::discoStopAdvertising(const std::string& serviceId) {
     return callSync("Failed to stop advertising", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_service_disco_stop_advertising(ctx, nimffiStr(serviceId),
+        return libp2p_ctx_service_disco_stop_advertising(ctx, cStr(serviceId),
                                                          &Libp2pModuleImpl::cbBool, p);
     });
 }
@@ -61,7 +61,7 @@ StdLogosResult Libp2pModuleImpl::discoStopAdvertising(const std::string& service
 StdLogosResult Libp2pModuleImpl::discoRegisterInterest(const std::string& serviceId) {
     return callSyncWith("Failed to register interest",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
-            return libp2p_ctx_service_disco_register_interest(ctx, nimffiStr(serviceId),
+            return libp2p_ctx_service_disco_register_interest(ctx, cStr(serviceId),
                                                               &Libp2pModuleImpl::cbBool, p);
         },
         [](const SyncResult& r) { return jsonResult(r, false); });
@@ -69,7 +69,7 @@ StdLogosResult Libp2pModuleImpl::discoRegisterInterest(const std::string& servic
 
 StdLogosResult Libp2pModuleImpl::discoUnregisterInterest(const std::string& serviceId) {
     return callSync("Failed to unregister interest", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_service_disco_unregister_interest(ctx, nimffiStr(serviceId),
+        return libp2p_ctx_service_disco_unregister_interest(ctx, cStr(serviceId),
                                                             &Libp2pModuleImpl::cbBool, p);
     });
 }
@@ -85,7 +85,7 @@ StdLogosResult Libp2pModuleImpl::discoLookup(
     return callSyncWith("Failed to lookup",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
             LookupRequest req{};
-            req.serviceId = nimffiStr(serviceId);
+            req.serviceId = cStr(serviceId);
             req.serviceData = nimffiBytes(serviceData);
             req.timeoutMs = limitMs;
             return libp2p_ctx_service_disco_lookup(ctx, &req, &Libp2pModuleImpl::cbAdvertisements, p);
@@ -127,13 +127,13 @@ StdLogosResult Libp2pModuleImpl::createXpr(
 {
     return callSyncWith("Failed to create XPR",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
-            auto addrsFfi = toNimFfiStrs(addrs);
+            auto addrsFfi = toCStrs(addrs);
 
             std::vector<ServiceInfoEntry> serviceEntries;
             serviceEntries.reserve(services.size());
             for (const auto& [id, data] : services) {
                 ServiceInfoEntry entry{};
-                entry.id = nimffiStr(id);
+                entry.id = cStr(id);
                 entry.data = nimffiBytes(data);
                 serviceEntries.push_back(entry);
             }

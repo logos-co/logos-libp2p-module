@@ -246,7 +246,7 @@ void Libp2pModuleImpl::applyOptions(const Libp2pModuleOptions& options) {
     m_libp2pConfig.natPortMappingUpnp = options.natPortMappingUpnp;
     m_libp2pConfig.natPortMappingNatPmp = options.natPortMappingNatPmp;
     m_natExplicitIp = options.natExplicitIp;
-    m_libp2pConfig.natExplicitIp = nimffiStr(m_natExplicitIp);
+    m_libp2pConfig.natExplicitIp = cStr(m_natExplicitIp);
     m_libp2pConfig.natDiscoveryTimeoutMs = options.natDiscoveryTimeoutMs;
     m_libp2pConfig.natMappingTimeoutMs = options.natMappingTimeoutMs;
     m_libp2pConfig.natReachabilityV1 = options.natReachabilityV1;
@@ -262,7 +262,7 @@ void Libp2pModuleImpl::applyOptions(const Libp2pModuleOptions& options) {
     if (m_addrs.empty()) {
         m_addrs.push_back(defaultListenAddr(options.transport));
     }
-    m_addrsFfi = toNimFfiStrs(m_addrs);
+    m_addrsFfi = toCStrs(m_addrs);
     m_libp2pConfig.addrs = LibP2PSeq_Str{m_addrsFfi.data(), m_addrsFfi.size()};
 
     if (!options.bootstrapNodes.empty()) {
@@ -277,11 +277,11 @@ void Libp2pModuleImpl::applyOptions(const Libp2pModuleOptions& options) {
             m_bootstrapAddrs.push_back(addrs);
         }
         for (size_t i = 0; i < n; ++i) {
-            m_bootstrapAddrsFfi.push_back(toNimFfiStrs(m_bootstrapAddrs[i]));
+            m_bootstrapAddrsFfi.push_back(toCStrs(m_bootstrapAddrs[i]));
         }
         for (size_t i = 0; i < n; ++i) {
             BootstrapNode node{};
-            node.peerId = nimffiStr(m_bootstrapPeerIds[i]);
+            node.peerId = cStr(m_bootstrapPeerIds[i]);
             node.multiaddrs =
                 LibP2PSeq_Str{m_bootstrapAddrsFfi[i].data(), m_bootstrapAddrsFfi[i].size()};
             m_bootstrapNodes.push_back(node);
@@ -536,8 +536,8 @@ StdLogosResult Libp2pModuleImpl::toCid(const std::string& key) {
     if (key.empty()) return {false, {}, "Key is empty"};
     CreateCidRequest req{};
     req.version = CID_VERSION_V1;
-    req.multicodec = nimffi_str("dag-pb");
-    req.hash = nimffi_str("sha2-256");
+    req.multicodec = "dag-pb";
+    req.hash = "sha2-256";
     req.data = nimffiBytes(key);
     return callStaticWith("Failed to create CID",
         [&](SyncPromise* p) {
@@ -555,10 +555,10 @@ StdLogosResult Libp2pModuleImpl::connectPeer(
 {
     const int64_t limitMs = nimTimeoutFor(timeoutMs);
     return callSync("Failed to connect", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        auto addrsFfi = toNimFfiStrs(multiaddrs);
+        auto addrsFfi = toCStrs(multiaddrs);
 
         ConnectRequest req{};
-        req.peerId = nimffiStr(peerId);
+        req.peerId = cStr(peerId);
         req.multiaddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
         req.timeoutMs = limitMs;
 
@@ -568,7 +568,7 @@ StdLogosResult Libp2pModuleImpl::connectPeer(
 
 StdLogosResult Libp2pModuleImpl::disconnectPeer(const std::string& peerId) {
     return callSync("Failed to disconnect", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_disconnect(ctx, nimffiStr(peerId),
+        return libp2p_ctx_disconnect(ctx, cStr(peerId),
                                      &Libp2pModuleImpl::cbBool, p);
     });
 }
@@ -640,11 +640,11 @@ StdLogosResult Libp2pModuleImpl::dialWithAddrs(
     const int64_t limitMs = nimTimeoutFor(timeoutMs);
     return callSyncWith("Failed to dial",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
-            auto addrsFfi = toNimFfiStrs(multiaddrs);
+            auto addrsFfi = toCStrs(multiaddrs);
 
             DialRequest req{};
-            req.peerId = nimffiStr(peerId);
-            req.proto = nimffiStr(proto);
+            req.peerId = cStr(peerId);
+            req.proto = cStr(proto);
             req.multiaddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
             req.forceDial = forceDial;
             req.timeoutMs = limitMs;
@@ -664,10 +664,10 @@ StdLogosResult Libp2pModuleImpl::circuitRelayReserve(
 {
     return callSyncWith("Failed to reserve relay",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
-            auto addrsFfi = toNimFfiStrs(relayAddrs);
+            auto addrsFfi = toCStrs(relayAddrs);
 
             CircuitRelayReserveRequest req{};
-            req.relayPeerId = nimffiStr(relayPeerId);
+            req.relayPeerId = cStr(relayPeerId);
             req.relayAddrs = LibP2PSeq_Str{addrsFfi.data(), addrsFfi.size()};
 
             return libp2p_ctx_circuit_relay_reserve(ctx, &req,
@@ -684,9 +684,9 @@ StdLogosResult Libp2pModuleImpl::dialCircuitRelay(
     return callSyncWith("Failed to dial circuit relay",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
             DialCircuitRelayRequest req{};
-            req.peerId = nimffiStr(dstPeerId);
-            req.multiaddr = nimffiStr(multiaddr);
-            req.proto = nimffiStr(proto);
+            req.peerId = cStr(dstPeerId);
+            req.multiaddr = cStr(multiaddr);
+            req.proto = cStr(proto);
             return libp2p_ctx_dial_circuit_relay(ctx, &req,
                                                  &Libp2pModuleImpl::cbDial, p);
         },
