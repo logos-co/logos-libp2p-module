@@ -172,6 +172,16 @@ inline int64_t parseInt64(const nlohmann::json& j, const char* key, int64_t fall
     return it->get<int64_t>();
 }
 
+// createNode does not catch the nimffiStr throw in applyOptions, so a NUL byte is rejected here.
+template <typename T>
+T parseString(const nlohmann::json& j, const char* key, const T& fallback) {
+    T value = j.value(key, fallback);
+    if (hasNul(value)) {
+        throw std::invalid_argument(std::string(key) + " must not contain NUL bytes");
+    }
+    return value;
+}
+
 inline int64_t parseDurationMs(const nlohmann::json& j, const char* key,
                                int64_t fallback) {
     const auto value = parseInt64(j, key, fallback);
@@ -190,12 +200,12 @@ inline void apply(const nlohmann::json& j, Libp2pModuleOptions& o) {
     if (!j.is_object()) {
         return;
     }
-    o.addrs = j.value("addrs", o.addrs);
+    o.addrs = parseString(j, "addrs", o.addrs);
     if (auto it = j.find("bootstrapNodes"); it != j.end() && it->is_array()) {
         o.bootstrapNodes.clear();
         for (const auto& n : *it) {
-            o.bootstrapNodes.emplace_back(n.value("peerId", std::string{}),
-                                          n.value("addrs", std::vector<std::string>{}));
+            o.bootstrapNodes.emplace_back(parseString(n, "peerId", std::string{}),
+                                          parseString(n, "addrs", std::vector<std::string>{}));
         }
     }
     o.transport = parseTransport(j, o.transport);
@@ -211,10 +221,7 @@ inline void apply(const nlohmann::json& j, Libp2pModuleOptions& o) {
     o.natPortMappingAuto = j.value("natPortMappingAuto", o.natPortMappingAuto);
     o.natPortMappingUpnp = j.value("natPortMappingUpnp", o.natPortMappingUpnp);
     o.natPortMappingNatPmp = j.value("natPortMappingNatPmp", o.natPortMappingNatPmp);
-    o.natExplicitIp = j.value("natExplicitIp", o.natExplicitIp);
-    if (o.natExplicitIp.find('\0') != std::string::npos) {
-        throw std::invalid_argument("natExplicitIp must not contain NUL bytes");
-    }
+    o.natExplicitIp = parseString(j, "natExplicitIp", o.natExplicitIp);
     o.natDiscoveryTimeoutMs =
         parseDurationMs(j, "natDiscoveryTimeoutMs", o.natDiscoveryTimeoutMs);
     o.natMappingTimeoutMs =

@@ -348,3 +348,17 @@ LOGOS_TEST(gossipsub_empty_payload_reaches_poll_and_event) {
 
     LOGOS_ASSERT_TRUE(node.stop().success);
 }
+
+LOGOS_TEST(gossipsub_calls_reject_nul_bytes) {
+    Libp2pModuleImpl node;
+    LOGOS_ASSERT_TRUE(node.start().success);
+
+    std::string topic = "nul-topic" + std::string(1, '\0') + "tail";
+    std::string nulError = "must not contain NUL bytes";
+
+    LOGOS_ASSERT_TRUE(node.gossipsubPublish(topic, {}).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.gossipsubSubscribe(topic).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.gossipsubUnsubscribe(topic).error.find(nulError) != std::string::npos);
+
+    LOGOS_ASSERT_TRUE(node.stop().success);
+}

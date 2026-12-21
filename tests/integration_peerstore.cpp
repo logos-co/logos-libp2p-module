@@ -137,3 +137,32 @@ LOGOS_TEST(peerstore_delete_peer) {
     LOGOS_ASSERT_TRUE(nodeA.stop().success);
     LOGOS_ASSERT_TRUE(nodeB.stop().success);
 }
+
+LOGOS_TEST(peerstore_calls_reject_nul_bytes) {
+    Libp2pModuleImpl node;
+    LOGOS_ASSERT_TRUE(node.start().success);
+
+    std::string peerId = "nul-peer" + std::string(1, '\0') + "tail";
+    std::vector<std::string> addrs = {"nul-addr" + std::string(1, '\0') + "tail"};
+    std::vector<std::string> protos = {"nul-proto" + std::string(1, '\0') + "tail"};
+    std::string nulError = "must not contain NUL bytes";
+
+    LOGOS_ASSERT_TRUE(node.peerstoreGetPeerInfo(peerId).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.peerstoreAddPeer(peerId, {}, {}).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.peerstoreAddPeer("peer", addrs, {}).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.peerstoreAddPeer("peer", {}, protos).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.peerstoreSetPeerAddresses(peerId, {}).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.peerstoreSetPeerAddresses("peer", addrs).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.peerstoreSetPeerProtocols(peerId, {}).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(
+        node.peerstoreSetPeerProtocols("peer", protos).error.find(nulError) != std::string::npos);
+    LOGOS_ASSERT_TRUE(node.peerstoreDeletePeer(peerId).error.find(nulError) != std::string::npos);
+
+    LOGOS_ASSERT_TRUE(node.stop().success);
+}

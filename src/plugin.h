@@ -338,6 +338,9 @@ private:
     // constructor cannot signal failure to the codegen default-constructor.
     std::string m_initError;
 
+    // applyOptions' rejection, which keeps createContext from creating a node.
+    std::string m_optionsError;
+
     // Backing storage the Libp2pConfig's NimFfiStr/seq views borrow from. applyOptions rebuilds it, so it and every create run under m_createLock.
     std::vector<std::string> m_addrs;
     std::vector<NimFfiStr> m_addrsFfi;
@@ -436,9 +439,11 @@ private:
 
     // Wraps the new-promise / invoke / await / clean-up dance shared by every
     // sync-over-async libp2p op. `invoke(SyncPromise*)` calls the cbinding and
-    // returns its sync ret. The Transform overload maps the resolved SyncResult
-    // into the final StdLogosResult. `awaitMs` bounds the wait; ops carrying a
-    // caller timeout pass awaitTimeoutFor(theirTimeout) so the await outlasts it.
+    // returns its sync ret; a std::invalid_argument it throws becomes a failed
+    // result, so a request holding strings is built inside it. The Transform
+    // overload maps the resolved SyncResult into the final StdLogosResult.
+    // `awaitMs` bounds the wait; ops carrying a caller timeout pass
+    // awaitTimeoutFor(theirTimeout) so the await outlasts it.
     template <class Invoke>
     StdLogosResult callSync(const char* errPrefix, Invoke&& invoke, int awaitMs = kDefaultOpTimeoutMs) {
         return callSyncWith(errPrefix, std::forward<Invoke>(invoke),
@@ -460,7 +465,13 @@ private:
             p = new SyncPromise();
             f = p->get_future();
             flushReleases(gate, ctx);
-            ret = invoke(ctx, p);
+            try {
+                ret = invoke(ctx, p);
+            } catch (const std::invalid_argument& e) {
+                // The conversion threw before the binding received p.
+                delete p;
+                return {false, {}, std::string(errPrefix) + ": " + e.what()};
+            }
         }
 
         return awaitReply(errPrefix, p, f, ret, std::forward<Transform>(transform), awaitMs);
