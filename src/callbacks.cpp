@@ -46,7 +46,7 @@ void Libp2pModuleImpl::cbBytes(int ec, const NimFfiBytes* reply, const char* em,
     finishPromise(static_cast<SyncPromise*>(ud), std::move(r));
 }
 
-void Libp2pModuleImpl::cbStr(int ec, const NimFfiStr* reply, const char* em, void* ud) {
+void Libp2pModuleImpl::cbStr(int ec, const char* const* reply, const char* em, void* ud) {
     auto r = replyBase(ec, em);
     if (r.ok && reply) r.message = nfStr(*reply);
     finishPromise(static_cast<SyncPromise*>(ud), std::move(r));

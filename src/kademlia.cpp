@@ -12,7 +12,7 @@ StdLogosResult Libp2pModuleImpl::kadWaitBootstrap(int64_t timeoutMs) {
 StdLogosResult Libp2pModuleImpl::kadFindNode(const std::string& peerId) {
     return callSyncWith("Failed to find node",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
-            return libp2p_ctx_kad_find_node(ctx, nimffiStr(peerId),
+            return libp2p_ctx_kad_find_node(ctx, cStr(peerId),
                                             &Libp2pModuleImpl::cbPeers, p);
         },
         [](const SyncResult& r) { return jsonResult(r, json::array()); });
@@ -40,21 +40,21 @@ StdLogosResult Libp2pModuleImpl::kadGetValue(const std::string& key, int64_t quo
 
 StdLogosResult Libp2pModuleImpl::kadAddProvider(const std::string& cid) {
     return callSync("Failed to add provider", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_kad_add_provider(ctx, nimffiStr(cid),
+        return libp2p_ctx_kad_add_provider(ctx, cStr(cid),
                                            &Libp2pModuleImpl::cbBool, p);
     });
 }
 
 StdLogosResult Libp2pModuleImpl::kadStartProviding(const std::string& cid) {
     return callSync("Failed to start providing", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_kad_start_providing(ctx, nimffiStr(cid),
+        return libp2p_ctx_kad_start_providing(ctx, cStr(cid),
                                               &Libp2pModuleImpl::cbBool, p);
     });
 }
 
 StdLogosResult Libp2pModuleImpl::kadStopProviding(const std::string& cid) {
     return callSync("Failed to stop providing", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_kad_stop_providing(ctx, nimffiStr(cid),
+        return libp2p_ctx_kad_stop_providing(ctx, cStr(cid),
                                              &Libp2pModuleImpl::cbBool, p);
     });
 }
@@ -62,7 +62,7 @@ StdLogosResult Libp2pModuleImpl::kadStopProviding(const std::string& cid) {
 StdLogosResult Libp2pModuleImpl::kadGetProviders(const std::string& cid) {
     return callSyncWith("Failed to get providers",
         [&](LibP2PCtx* ctx, SyncPromise* p) {
-            return libp2p_ctx_kad_get_providers(ctx, nimffiStr(cid),
+            return libp2p_ctx_kad_get_providers(ctx, cStr(cid),
                                                 &Libp2pModuleImpl::cbProviders, p);
         },
         [](const SyncResult& r) { return jsonResult(r, json::array()); });

@@ -172,7 +172,7 @@ inline int64_t parseInt64(const nlohmann::json& j, const char* key, int64_t fall
     return it->get<int64_t>();
 }
 
-// createNode does not catch the nimffiStr throw in applyOptions, so a NUL byte is rejected here.
+// createNode does not catch the cStr throw in applyOptions, so a NUL byte is rejected here.
 template <typename T>
 T parseString(const nlohmann::json& j, const char* key, const T& fallback) {
     T value = j.value(key, fallback);
