@@ -341,13 +341,13 @@ private:
     // applyOptions' rejection, which keeps createContext from creating a node.
     std::string m_optionsError;
 
-    // Backing storage the Libp2pConfig's NimFfiStr/seq views borrow from. applyOptions rebuilds it, so it and every create run under m_createLock.
+    // Backing storage the Libp2pConfig's string and seq views borrow from. applyOptions rebuilds it, so it and every create run under m_createLock.
     std::vector<std::string> m_addrs;
-    std::vector<NimFfiStr> m_addrsFfi;
+    std::vector<const char*> m_addrsFfi;
 
     std::vector<std::string> m_bootstrapPeerIds;
     std::vector<std::vector<std::string>> m_bootstrapAddrs;
-    std::vector<std::vector<NimFfiStr>> m_bootstrapAddrsFfi;
+    std::vector<std::vector<const char*>> m_bootstrapAddrsFfi;
     std::vector<BootstrapNode> m_bootstrapNodes;
 
     SecureBytes m_privKey;
@@ -416,7 +416,7 @@ private:
     // promise handed in as user_data.
     static void cbBool(int ec, const bool* reply, const char* em, void* ud);
     static void cbBytes(int ec, const NimFfiBytes* reply, const char* em, void* ud);
-    static void cbStr(int ec, const NimFfiStr* reply, const char* em, void* ud);
+    static void cbStr(int ec, const char* const* reply, const char* em, void* ud);
     static void cbRead(int ec, const ReadResponse* reply, const char* em, void* ud);
     static void cbCreate(int ec, LibP2PCtx* newCtx, const char* em, void* ud);
     static void cbPeerInfo(int ec, const PeerInfoResponse* reply, const char* em, void* ud);
