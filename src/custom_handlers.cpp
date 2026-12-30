@@ -6,7 +6,7 @@ StdLogosResult Libp2pModuleImpl::mountProtocol(const std::string& proto) {
     publishEmitEvent();
 
     return callSync("Failed to mount protocol", [&](LibP2PCtx* ctx, SyncPromise* p) {
-        return libp2p_ctx_mount_protocol(ctx, nimffiStr(proto),
+        return libp2p_ctx_mount_protocol(ctx, cStr(proto),
                                         &Libp2pModuleImpl::cbBool, p);
     });
 }

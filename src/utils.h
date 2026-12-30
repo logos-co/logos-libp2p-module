@@ -12,11 +12,8 @@
 
 #include <libp2p.h>
 
-// Copies a borrowed NimFfiStr into an owned std::string (empty on null data).
-// Response strings are only valid during the callback, so they must be copied.
-inline std::string nfStr(const NimFfiStr& s) {
-    return (s.data && s.len > 0) ? std::string(s.data, s.len) : std::string();
-}
+// Reply strings live only during the callback, so copy them.
+inline std::string nfStr(const char* s) { return s ? std::string(s) : std::string(); }
 
 // Copies a borrowed NimFfiBytes into an owned byte vector (binary-safe).
 inline std::vector<uint8_t> nfBytes(const NimFfiBytes& b) {
@@ -41,21 +38,20 @@ inline bool hasNul(const std::vector<std::string>& v) {
     return std::any_of(v.begin(), v.end(), [](const std::string& s) { return hasNul(s); });
 }
 
-// Unlike nimffi_str, refuses a NUL byte instead of cutting the string there.
-inline NimFfiStr nimffiStr(const std::string& s) {
+// Refuses a NUL byte, which would cut the C string there; `s` must outlive the view.
+inline const char* cStr(const std::string& s) {
     if (hasNul(s)) throw std::invalid_argument("string argument must not contain NUL bytes");
-    return nimffi_str(s.c_str());
+    return s.c_str();
 }
 
-// Non-owning NimFfiStr views over each string in `in`, which must outlive them.
-inline std::vector<NimFfiStr> toNimFfiStrs(const std::vector<std::string>& in) {
-    std::vector<NimFfiStr> out;
+// Non-owning C string views over each string in `in`, which must outlive them.
+inline std::vector<const char*> toCStrs(const std::vector<std::string>& in) {
+    std::vector<const char*> out;
     out.reserve(in.size());
-    for (const auto& s : in) out.push_back(nimffiStr(s));
+    for (const auto& s : in) out.push_back(cStr(s));
     return out;
 }
 
-// Collects a NimFfiStr sequence into a JSON array.
 inline nlohmann::json seqStrToJson(const LibP2PSeq_Str& seq) {
     nlohmann::json out = nlohmann::json::array();
     if (!seq.data) return out;

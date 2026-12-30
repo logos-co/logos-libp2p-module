@@ -89,19 +89,30 @@ void lookupWithoutTimeoutEndsInNim() {
     lookupAgainstSilentPeers(0);
 }
 
+// The dial leaves the multistream ack unread, and mplex resets a channel that leaves a frame unread for 5 s.
+std::future<StdLogosResult> keepClientReading(IdleStreamPair& p) {
+    return std::async(std::launch::async, [&p] {
+        return p.nodeA.streamReadExactly(p.clientStreamId, 1, kPastDefaultAwaitMs);
+    });
+}
+
 void readLpOutlastsDefaultAwait() {
     IdleStreamPair p("/test/timeouts/read-lp/1.0.0");
+    auto clientRead = keepClientReading(p);
     auto res = runPastDefaultAwait(
         [&] { return p.nodeB.streamReadLp(p.serverStreamId, 64, kPastDefaultAwaitMs); });
     LOGOS_ASSERT_TRUE(res.error.find("read timeout") != std::string::npos);
+    LOGOS_ASSERT_FALSE(clientRead.get().success);
     p.finish();
 }
 
 void readExactlyOutlastsDefaultAwait() {
     IdleStreamPair p("/test/timeouts/read-exactly/1.0.0");
+    auto clientRead = keepClientReading(p);
     auto res = runPastDefaultAwait(
         [&] { return p.nodeB.streamReadExactly(p.serverStreamId, 5, kPastDefaultAwaitMs); });
     LOGOS_ASSERT_TRUE(res.error.find("read timeout") != std::string::npos);
+    LOGOS_ASSERT_FALSE(clientRead.get().success);
     p.finish();
 }
 
