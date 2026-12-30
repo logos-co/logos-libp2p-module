@@ -178,6 +178,8 @@ A non-default value in any of these keys needs `mountServiceDiscovery`, or node 
 
 If the Nim worker stalls, `ok` returns `false` and `status` reports `libp2p not responding`. Call `rebuild` to destroy the node and create a fresh one from the current config, then `start` it again. Subscriptions and mounted protocols do not survive a rebuild. When an `emitEvent` handler is stuck in the stalled node, `rebuild` retires that event thread and starts a new one, and the backlog and `gossipsubNextMessage` queues start empty.
 
+The module runs up to `max_workers` calls at the same time (`"concurrency": "multi"` in `metadata.json`). A slow call such as `discoLookup` or `dial` does not hold up `getNodeInfo`. When all workers wait in slow calls, the next call waits for a free worker. The module does not keep the order of calls that are in flight at the same time. To keep the order of two writes on one stream, wait for the reply to the first `streamWrite` before you send the second. Callers need logos-protocol 0.2 or later; rebuild an app made with an older SDK.
+
 `logoscore` only relays a generic "call failed" to the CLI; the specific reason
 (`createNode: invalid config: …`, `libp2p_new failed: …`) is written to the
 daemon's stderr, so check the daemon output (or its redirected log) when a call

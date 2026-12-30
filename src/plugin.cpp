@@ -314,13 +314,19 @@ SyncResult Libp2pModuleImpl::spawnContext(Libp2pConfig& cfg) {
     return r;
 }
 
+void Libp2pModuleImpl::setInitError(std::string message) {
+    if (!message.empty()) fprintf(stderr, "libp2p_module: %s\n", message.c_str());
+    std::lock_guard<std::mutex> lock(m_initErrorLock);
+    m_initError = std::move(message);
+}
+
 StdLogosResult Libp2pModuleImpl::createContext() {
-    m_initError.clear();
+    setInitError({});
 
     if (!m_optionsError.empty()) {
-        m_initError = "invalid options: " + m_optionsError;
-        fprintf(stderr, "libp2p_module: %s\n", m_initError.c_str());
-        return {false, {}, m_initError};
+        std::string msg = "invalid options: " + m_optionsError;
+        setInitError(msg);
+        return {false, {}, msg};
     }
 
     // An empty privKey leaves the seq nil, so the Nim side generates a fresh
@@ -331,9 +337,9 @@ StdLogosResult Libp2pModuleImpl::createContext() {
 
     auto r = spawnContext(m_libp2pConfig);
     if (!r.ok) {
-        m_initError = "libp2p_ctx_create failed: " + r.message;
-        fprintf(stderr, "libp2p_module: %s\n", m_initError.c_str());
-        return {false, {}, m_initError};
+        std::string msg = "libp2p_ctx_create failed: " + r.message;
+        setInitError(msg);
+        return {false, {}, msg};
     }
 
     std::unique_lock<std::shared_mutex> lock(m_ctxLock);
@@ -354,15 +360,6 @@ StdLogosResult Libp2pModuleImpl::createContext() {
 bool Libp2pModuleImpl::hasCtx() const {
     std::shared_lock<std::shared_mutex> lock(m_ctxLock);
     return ctx != nullptr;
-}
-
-StdLogosResult Libp2pModuleImpl::ensureContext() {
-    if (hasCtx()) return {true, {}, ""};
-    auto lock = lockCreate();
-    if (!lock.owns_lock()) return {false, {}, "a create or rebuild is in progress"};
-    if (m_closing) return {false, {}, "module is shutting down"};
-    if (hasCtx()) return {true, {}, ""};
-    return createContext();
 }
 
 StdLogosResult Libp2pModuleImpl::createNode(const std::string& config) {
@@ -474,8 +471,12 @@ Libp2pModuleImpl::~Libp2pModuleImpl() {
 }
 
 StdLogosResult Libp2pModuleImpl::start() {
-    auto ready = ensureContext();
-    if (!ready.success) return ready;
+    auto lock = lockCreate();
+    if (!lock.owns_lock()) return {false, {}, "Failed to start libp2p: a create, rebuild, start or stop is in progress"};
+    if (!hasCtx()) {
+        if (m_closing) return {false, {}, "module is shutting down"};
+        if (auto res = createContext(); !res.success) return res;
+    }
 
     publishEmitEvent();
     return callSync("Failed to start libp2p", [&](LibP2PCtx* ctx, SyncPromise* p) {
@@ -484,6 +485,8 @@ StdLogosResult Libp2pModuleImpl::start() {
 }
 
 StdLogosResult Libp2pModuleImpl::stop() {
+    auto lock = lockCreate();
+    if (!lock.owns_lock()) return {false, {}, "Failed to stop libp2p: a create, rebuild, start or stop is in progress"};
     auto res = callSync("Failed to stop libp2p", [&](LibP2PCtx* ctx, SyncPromise* p) {
         return libp2p_ctx_stop(ctx, &Libp2pModuleImpl::cbBool, p);
     });
@@ -504,6 +507,7 @@ bool Libp2pModuleImpl::ok() {
 StdLogosResult Libp2pModuleImpl::status() {
     if (m_stuck) return {false, {}, "libp2p not responding; call rebuild, then start"};
     if (hasCtx()) return {true, {}, ""};
+    std::lock_guard<std::mutex> lock(m_initErrorLock);
     return {false, {}, m_initError.empty() ? "libp2p not initialized" : m_initError};
 }
 

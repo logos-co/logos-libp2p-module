@@ -6,6 +6,8 @@
     "author": "Logos Core Team",
     "type": "core",
     "interface": "universal",
+    "concurrency": "multi",
+    "max_workers": 16,
     "codegen": {
         "impl_header": "plugin.h"
     },
