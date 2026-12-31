@@ -3,6 +3,7 @@
 #include "test_helpers.h"
 
 #include <atomic>
+#include <future>
 #include <thread>
 
 LOGOS_TEST(sync_connect_disconnect_peer) {
@@ -332,4 +333,64 @@ LOGOS_TEST(sync_reader_races_context_create) {
     // The hammering left a usable context behind, not one the race half-installed.
     LOGOS_ASSERT_TRUE(plugin.peerInfo().success);
     LOGOS_ASSERT_TRUE(plugin.stop().success);
+}
+
+// A failed create writes the init error while status() reads it from another thread.
+LOGOS_TEST(sync_status_races_failed_create) {
+    Libp2pModuleImpl plugin;
+    std::atomic<bool> done{false};
+
+    std::thread reader([&] {
+        while (!done.load(std::memory_order_relaxed)) plugin.status();
+    });
+
+    for (int i = 0; i < 5; ++i) {
+        auto res = plugin.createNode(R"({"natPortMappingAuto": true, "natPortMappingUpnp": true})");
+        LOGOS_ASSERT_FALSE(res.success);
+    }
+    done.store(true, std::memory_order_relaxed);
+    reader.join();
+
+    auto res = plugin.status();
+    LOGOS_ASSERT_FALSE(res.success);
+    LOGOS_ASSERT_TRUE(res.error.find("mutually exclusive") != std::string::npos);
+}
+
+LOGOS_TEST(sync_overlapping_starts) {
+    Libp2pModuleImpl plugin;
+    std::atomic<int> started{0};
+
+    std::vector<std::thread> callers(6);
+    for (auto& t : callers) {
+        t = std::thread([&] {
+            if (plugin.start().success) started.fetch_add(1, std::memory_order_relaxed);
+        });
+    }
+    for (auto& t : callers) t.join();
+
+    LOGOS_ASSERT_EQ(started.load(), static_cast<int>(callers.size()));
+    LOGOS_ASSERT_TRUE(plugin.peerInfo().success);
+    LOGOS_ASSERT_TRUE(plugin.stop().success);
+}
+
+// stop() holds its lock until the handler returns, so a blocking lock in the handler never returns.
+LOGOS_TEST(sync_handler_start_stop_during_stop_are_rejected) {
+    std::promise<void> entered;
+    StdLogosResult startRes, stopRes;
+    Libp2pModuleImpl plugin;
+    plugin.emitEvent = [&](const std::string& name, const std::string&) {
+        if (name != "gossipsubMessage") return;
+        entered.set_value();
+        pollUntil([&] { startRes = plugin.start(); return !startRes.success; }, 5000, 5);
+        stopRes = plugin.stop();
+    };
+    LOGOS_ASSERT_TRUE(plugin.start().success);
+    LOGOS_ASSERT_TRUE(plugin.gossipsubSubscribe("run-lock-topic").success);
+    LOGOS_ASSERT_TRUE(plugin.gossipsubPublish("run-lock-topic", toBytes("x")).success);
+    entered.get_future().wait();
+
+    LOGOS_ASSERT_TRUE(plugin.stop().success);
+
+    LOGOS_ASSERT_TRUE(startRes.error == "Failed to start libp2p: a create, rebuild, start or stop is in progress");
+    LOGOS_ASSERT_TRUE(stopRes.error == "Failed to stop libp2p: a create, rebuild, start or stop is in progress");
 }

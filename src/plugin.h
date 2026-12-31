@@ -337,6 +337,8 @@ private:
     // Set when construction fails; surfaced through status() since the
     // constructor cannot signal failure to the codegen default-constructor.
     std::string m_initError;
+    mutable std::mutex m_initErrorLock;
+    void setInitError(std::string message);
 
     // applyOptions' rejection, which keeps createContext from creating a node.
     std::string m_optionsError;
@@ -392,13 +394,12 @@ private:
     void applyOptions(const Libp2pModuleOptions& options);
     bool hasCtx() const;
 
-    // Serializes the create path: applyOptions rebuilds the buffers the config views borrow, so it must not run under a create.
+    // Serializes create, rebuild, start and stop: applyOptions rebuilds the buffers the config views borrow, and libp2pStart checks `running` before an await and sets it after.
     std::mutex m_createLock;
     // Set by the destructor, so a handler cannot create a context that outlives the module.
     std::atomic<bool> m_closing{false};
-    // Try-locks on the event worker: a blocking lock there deadlocks against a rebuild waiting on the delivery lock.
+    // Try-locks on the event worker: rebuild and stop hold m_createLock while they wait on the delivery lock.
     std::unique_lock<std::mutex> lockCreate();
-    StdLogosResult ensureContext();
     StdLogosResult createContext();
     // False when an emitEvent handler is still running after the teardown.
     bool destroyContext();

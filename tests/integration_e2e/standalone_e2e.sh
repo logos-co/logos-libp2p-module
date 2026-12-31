@@ -131,6 +131,20 @@ fi
 # The node rejected the bad config before tearing down, so it stays up.
 check "getNodeInfo Version after rejected reconfigure" "$(info Version)" "2.0.0"
 
+echo "----- a slow call does not block other calls -----"
+call mountProtocol /e2e/slow/1.0.0 >/dev/null
+call protocolAcceptStream '{"proto":"/e2e/slow/1.0.0","timeoutMs":6000}' >/dev/null &
+slow_pid=$!
+sleep 1
+check "getNodeInfo Version during protocolAcceptStream" "$(info Version)" "2.0.0"
+if kill -0 "$slow_pid" 2>/dev/null; then
+    echo "ok: getNodeInfo returned before protocolAcceptStream"
+else
+    echo "FAIL: getNodeInfo waited for protocolAcceptStream" >&2
+    fail=1
+fi
+wait "$slow_pid" || true
+
 call stop
 
 if [[ "$fail" -ne 0 ]]; then

@@ -14,6 +14,8 @@
 
 namespace {
 constexpr int64_t kPastDefaultAwaitMs = kDefaultOpTimeoutMs + 2000;
+// A timed-out read resets the stream, so the client read must not expire before the server read.
+constexpr int64_t kClientReadMs = kPastDefaultAwaitMs + 2000;
 const std::string kSilentService = "silent-lookup-service";
 
 // Their peer ids fall in buckets 0, 1 and 2 of kSilentService, so the walk waits on each in turn.
@@ -92,7 +94,7 @@ void lookupWithoutTimeoutEndsInNim() {
 // The dial leaves the multistream ack unread, and mplex resets a channel that leaves a frame unread for 5 s.
 std::future<StdLogosResult> keepClientReading(IdleStreamPair& p) {
     return std::async(std::launch::async, [&p] {
-        return p.nodeA.streamReadExactly(p.clientStreamId, 1, kPastDefaultAwaitMs);
+        return p.nodeA.streamReadExactly(p.clientStreamId, 1, kClientReadMs);
     });
 }
 
